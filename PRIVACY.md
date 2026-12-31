@@ -43,9 +43,9 @@ Sensitive records in IndexedDB are encrypted using the browser's built-in **Web 
 ## 3. Network Access & Optional AI Providers
 
 - **Default Mode (100% Offline):** By default, JobFit makes **zero external network requests**. PDF parsing, job description extraction, Level 1 deterministic matching, Level 2 local hybrid semantic matching, and form autofill all run locally inside your browser.
-- **Optional On-Device AI (Chrome Built-in AI):** When supported by Chrome, runs locally on your device without transmitting data over the network.
-- **Optional Local Companion Gateway (`companion/server.mjs`):** Runs on your own machine (`127.0.0.1`), holding your provider API keys outside the browser and forwarding only sanitized prompts to your chosen provider.
-- **Optional Bring Your Own Key (BYOK — Gemini / OpenAI):** Only activated if you explicitly choose a provider, acknowledge the browser credential risk disclosure, grant per-origin host permission, and trigger an AI action (or explicitly opt in to auto-run AI reasoning on Analyze).
+- **Optional On-Device / Local AI (Chrome Built-in AI, Ollama, Loopback LM Studio/vLLM):** Runs locally on your device (`127.0.0.1` / `localhost` or on-device `LanguageModel`) without transmitting data to external cloud servers.
+- **Optional Local Companion Gateway (`companion/server.mjs`):** Runs on your own machine (`127.0.0.1`), holding your Gemini, OpenAI, or Anthropic Claude API keys outside the browser and forwarding only sanitized prompts to your chosen provider.
+- **Optional Bring Your Own Key (BYOK — Gemini / OpenAI / Custom HTTPS OpenAI-Compatible):** Only activated if you explicitly choose a provider, acknowledge the browser credential risk disclosure, grant per-origin host permission, and trigger an AI action (or explicitly opt in to auto-run AI reasoning on Analyze). Custom endpoint credentials are bound to their saved origin.
 - **Data Minimization:** Before sending any optional AI request, JobFit redacts direct contact identifiers (name, email, phone, street address, profile links) and transmits only sanitized job requirements, non-PII resume evidence snippets, or field labels (never field values).
 - **Zero Developer Access:** The JobFit maintainers never receive, log, proxy, sell, or have access to your resumes, profile data, job descriptions, or API keys.
 
@@ -66,7 +66,7 @@ You have complete control over your data at all times from **Dashboard → Priva
 
 - **Encrypted Backup Export:** Downloads your AES-GCM encrypted vault records (excluding AI credentials).
 - **Plaintext JSON Export:** Available only after explicit confirmation (excluding AI credentials).
-- **Application Tracker CSV Export:** Downloads a formula-safe RFC-4180 CSV of your tracked applications on demand.
+- **Application Tracker CSV Export & Import:** Downloads a formula-safe RFC-4180 CSV of your tracked applications on demand, and imports validated CSV spreadsheets locally with URL/title deduplication.
 - **Site Permission Revocation:** Revoke any granted optional website or AI host permissions anytime from **Dashboard → Privacy & Vault**.
 - **Full Deletion:** Typing `DELETE` and clicking **Permanently Delete Everything** immediately erases session keys, local storage settings, and the entire IndexedDB database.
 - **Uninstalling JobFit** removes all extension storage from Chrome.

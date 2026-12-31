@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import { subscribeVaultDataChanges } from '../../application/settings-service';
 import {
   getAllTrackedApplications,
+  importTrackedApplicationsFromCsv,
   removeTrackedApplication,
   updateTrackedApplicationStatus,
   upsertTrackedApplication,
@@ -10,10 +19,15 @@ import {
   APPLICATION_STATUS_LABELS,
   computeTrackerStats,
   filterTrackedApplications,
+  getApplicationDeadlineDays,
+  isApplicationDueSoon,
   isSafeHttpUrl,
+  MAX_CSV_IMPORT_BYTES,
   serializeTrackedApplicationsToCsv,
+  sortTrackedApplications,
   type ApplicationStatus,
   type TrackedApplication,
+  type TrackerSortMode,
 } from '../../domain/tracker/schemas';
 
 const INPUT_CLASS = 'jf-input text-sm';
@@ -45,14 +59,19 @@ function statusBadgeClass(status: ApplicationStatus): string {
 
 export function ApplicationTrackerManager() {
   const mountedRef = useRef(true);
+  const csvInputRef = useRef<HTMLInputElement | null>(null);
   const [applications, setApplications] = useState<TrackedApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [statusFilter, setStatusFilter] = useState<ApplicationStatus | 'all'>('all');
+  const [dueSoonOnly, setDueSoonOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<TrackerSortMode>('updated_desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingNotesId, setEditingNotesId] = useState<string | null>(null);
   const [notesDraft, setNotesDraft] = useState('');
+  const [applyByDraft, setApplyByDraft] = useState('');
+  const [pendingStatusIds, setPendingStatusIds] = useState<ReadonlySet<string>>(new Set());
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
@@ -94,10 +113,18 @@ export function ApplicationTrackerManager() {
   }, [loadAll]);
 
   const stats = useMemo(() => computeTrackerStats(applications), [applications]);
-  const filtered = useMemo(
-    () => filterTrackedApplications(applications, { status: statusFilter, query: searchQuery }),
-    [applications, statusFilter, searchQuery],
+  const dueSoonCount = useMemo(
+    () => applications.filter((app) => isApplicationDueSoon(app, 7)).length,
+    [applications],
   );
+  const filtered = useMemo(() => {
+    const matching = filterTrackedApplications(applications, {
+      status: statusFilter,
+      query: searchQuery,
+      dueSoonOnly,
+    });
+    return sortTrackedApplications(matching, sortMode);
+  }, [applications, statusFilter, searchQuery, dueSoonOnly, sortMode]);
 
   const handleManualAdd = async (e: FormEvent): Promise<void> => {
     e.preventDefault();
@@ -107,30 +134,40 @@ export function ApplicationTrackerManager() {
     }
     setBusy(true);
     setFeedback(null);
-    const res = await upsertTrackedApplication({
-      title: newTitle,
-      company: newCompany,
-      location: newLocation,
-      sourceUrl: newUrl || undefined,
-      applyByDate: newApplyBy || undefined,
-      status: newStatus,
-      notes: newNotes,
-    });
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setNewTitle('');
-      setNewCompany('');
-      setNewLocation('');
-      setNewUrl('');
-      setNewApplyBy('');
-      setNewStatus('saved');
-      setNewNotes('');
-      setShowAddForm(false);
-      setFeedback({ kind: 'ok', text: `Saved "${res.data.title}" to your local tracker.` });
-      await loadAll();
-    } else {
-      setFeedback({ kind: 'error', text: res.error });
+    try {
+      const res = await upsertTrackedApplication({
+        title: newTitle,
+        company: newCompany,
+        location: newLocation,
+        sourceUrl: newUrl || undefined,
+        applyByDate: newApplyBy || undefined,
+        status: newStatus,
+        notes: newNotes,
+      });
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setNewTitle('');
+        setNewCompany('');
+        setNewLocation('');
+        setNewUrl('');
+        setNewApplyBy('');
+        setNewStatus('saved');
+        setNewNotes('');
+        setShowAddForm(false);
+        setFeedback({ kind: 'ok', text: `Saved "${res.data.title}" to your local tracker.` });
+        await loadAll();
+      } else {
+        setFeedback({ kind: 'error', text: res.error });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to save application.',
+        });
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -139,52 +176,130 @@ export function ApplicationTrackerManager() {
     nextStatus: ApplicationStatus,
   ): Promise<void> => {
     setFeedback(null);
-    const res = await updateTrackedApplicationStatus(app, nextStatus);
-    if (!mountedRef.current) return;
-    if (res.ok) {
-      setApplications((prev) => prev.map((item) => (item.id === app.id ? res.data : item)));
-    } else {
-      setFeedback({ kind: 'error', text: res.error });
+    setPendingStatusIds((prev) => new Set(prev).add(app.id));
+    try {
+      const res = await updateTrackedApplicationStatus(app, nextStatus);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setApplications((prev) => prev.map((item) => (item.id === app.id ? res.data : item)));
+      } else {
+        setFeedback({ kind: 'error', text: res.error });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to update status.',
+        });
+      }
+    } finally {
+      if (mountedRef.current) {
+        setPendingStatusIds((prev) => {
+          const next = new Set(prev);
+          next.delete(app.id);
+          return next;
+        });
+      }
     }
   };
 
   const handleSaveNotes = async (app: TrackedApplication): Promise<void> => {
     setBusy(true);
     setFeedback(null);
-    const res = await upsertTrackedApplication({
-      id: app.id,
-      title: app.title,
-      company: app.company,
-      location: app.location,
-      workArrangement: app.workArrangement,
-      sourceUrl: app.sourceUrl,
-      status: app.status,
-      notes: notesDraft,
-      existing: app,
-    });
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setApplications((prev) => prev.map((item) => (item.id === app.id ? res.data : item)));
-      setEditingNotesId(null);
-      setFeedback({ kind: 'ok', text: 'Notes saved locally.' });
-    } else {
-      setFeedback({ kind: 'error', text: res.error });
+    try {
+      const res = await upsertTrackedApplication({
+        id: app.id,
+        title: app.title,
+        company: app.company,
+        location: app.location,
+        workArrangement: app.workArrangement,
+        sourceUrl: app.sourceUrl,
+        applyByDate: applyByDraft,
+        status: app.status,
+        notes: notesDraft,
+        existing: app,
+      });
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setApplications((prev) => prev.map((item) => (item.id === app.id ? res.data : item)));
+        setEditingNotesId(null);
+        setFeedback({ kind: 'ok', text: 'Notes and deadline saved locally.' });
+      } else {
+        setFeedback({ kind: 'error', text: res.error });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to save changes.',
+        });
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
+    }
+  };
+
+  const handleImportCsvFile = async (e: ChangeEvent<HTMLInputElement>): Promise<void> => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > MAX_CSV_IMPORT_BYTES) {
+      setFeedback({ kind: 'error', text: 'CSV file exceeds the 2 MB local import limit.' });
+      return;
+    }
+
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const text = await file.text();
+      const res = await importTrackedApplicationsFromCsv(text);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        const { importedCount, duplicateCount, skippedCount, truncatedCount, errors } = res.data;
+        const parts = [`Imported ${importedCount} application(s)`];
+        if (duplicateCount > 0) parts.push(`${duplicateCount} duplicate(s) skipped`);
+        if (skippedCount > 0) parts.push(`${skippedCount} invalid row(s) skipped`);
+        if (truncatedCount > 0) parts.push(`${truncatedCount} row(s) over 500-row cap omitted`);
+        const suffix = errors.length > 0 ? ` (${errors[0]})` : '';
+        setFeedback({ kind: 'ok', text: `${parts.join(' · ')}.${suffix}` });
+        await loadAll();
+      } else {
+        setFeedback({ kind: 'error', text: res.error });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to read CSV file.',
+        });
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
   const handleDelete = async (app: TrackedApplication): Promise<void> => {
     setBusy(true);
     setFeedback(null);
-    const res = await removeTrackedApplication(app.id);
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setConfirmDeleteId(null);
-      setApplications((prev) => prev.filter((item) => item.id !== app.id));
-      setFeedback({ kind: 'ok', text: `Removed "${app.title}" from tracker.` });
-    } else {
-      setFeedback({ kind: 'error', text: res.error });
+    try {
+      const res = await removeTrackedApplication(app.id);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setConfirmDeleteId(null);
+        setApplications((prev) => prev.filter((item) => item.id !== app.id));
+        setFeedback({ kind: 'ok', text: `Removed "${app.title}" from tracker.` });
+      } else {
+        setFeedback({ kind: 'error', text: res.error });
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setFeedback({
+          kind: 'error',
+          text: err instanceof Error ? err.message : 'Failed to delete tracked application.',
+        });
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -194,9 +309,11 @@ export function ApplicationTrackerManager() {
     const csv = serializeTrackedApplicationsToCsv(targetList);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const localDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `jobfit-applications-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.download = `jobfit-applications-${localDate}.csv`;
     anchor.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setFeedback({
@@ -217,7 +334,23 @@ export function ApplicationTrackerManager() {
             stored 100% locally in your encrypted vault.
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            aria-label="Import applications from CSV"
+            onChange={(e) => void handleImportCsvFile(e)}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => csvInputRef.current?.click()}
+            className="jf-btn-secondary px-3 py-2 text-xs"
+          >
+            Import CSV
+          </button>
           {applications.length > 0 && (
             <button
               type="button"
@@ -386,20 +519,39 @@ export function ApplicationTrackerManager() {
         </form>
       )}
 
-      {/* Search & Status Filters */}
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by status">
+      {/* Search, Sort & Status Filters */}
+      <div className="flex flex-col gap-2.5">
+        <div
+          className="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter by status"
+        >
           <button
             type="button"
-            aria-pressed={statusFilter === 'all'}
-            onClick={() => setStatusFilter('all')}
+            aria-pressed={statusFilter === 'all' && !dueSoonOnly}
+            onClick={() => {
+              setStatusFilter('all');
+              setDueSoonOnly(false);
+            }}
             className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
-              statusFilter === 'all'
+              statusFilter === 'all' && !dueSoonOnly
                 ? 'bg-[var(--jf-accent)] text-[var(--jf-accent-fg)]'
                 : 'bg-[var(--jf-surface-subtle)] text-[var(--jf-fg)] hover:bg-[var(--jf-surface-hover)]'
             }`}
           >
             All ({stats.total})
+          </button>
+          <button
+            type="button"
+            aria-pressed={dueSoonOnly}
+            onClick={() => setDueSoonOnly((v) => !v)}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+              dueSoonOnly
+                ? 'bg-amber-600 text-white dark:bg-amber-500 dark:text-slate-950'
+                : 'bg-amber-500/15 text-amber-900 hover:bg-amber-500/25 dark:text-amber-300'
+            }`}
+          >
+            Due Soon (≤7d) ({dueSoonCount})
           </button>
           {ALL_STATUSES.map((s) => (
             <button
@@ -418,14 +570,32 @@ export function ApplicationTrackerManager() {
           ))}
         </div>
 
-        <input
-          aria-label="Search tracked applications"
-          type="search"
-          placeholder="Search title, company, notes..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className="jf-input w-full py-1.5 text-xs sm:w-60"
-        />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <input
+            aria-label="Search tracked applications"
+            type="search"
+            placeholder="Search title, company, notes..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="jf-input w-full py-1.5 text-xs sm:w-64"
+          />
+          <div className="flex items-center gap-2">
+            <label htmlFor="tracker-sort-mode" className="jf-muted shrink-0 text-xs font-medium">
+              Sort:
+            </label>
+            <select
+              id="tracker-sort-mode"
+              aria-label="Sort tracked applications"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as TrackerSortMode)}
+              className="jf-input w-auto py-1.5 text-xs"
+            >
+              <option value="updated_desc">Recently Updated</option>
+              <option value="apply_by_asc">Apply-By Soonest</option>
+              <option value="fit_desc">Highest Resume Fit</option>
+            </select>
+          </div>
+        </div>
       </div>
 
       {/* Applications List */}
@@ -460,11 +630,35 @@ export function ApplicationTrackerManager() {
                       >
                         {APPLICATION_STATUS_LABELS[app.status]}
                       </span>
-                      {app.applyByDate && (
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-                          Apply by {app.applyByDate}
-                        </span>
-                      )}
+                      {app.applyByDate &&
+                        (() => {
+                          const daysLeft = getApplicationDeadlineDays(app.applyByDate);
+                          const isActive =
+                            app.status === 'saved' ||
+                            app.status === 'applied' ||
+                            app.status === 'interviewing';
+                          const badgeLabel =
+                            isActive && daysLeft !== null
+                              ? daysLeft < 0
+                                ? `Expired · ${app.applyByDate}`
+                                : daysLeft === 0
+                                  ? `Due today · ${app.applyByDate}`
+                                  : daysLeft <= 7
+                                    ? `Due in ${daysLeft}d · ${app.applyByDate}`
+                                    : `Apply by ${app.applyByDate}`
+                              : `Apply by ${app.applyByDate}`;
+                          const badgeColor =
+                            isActive && daysLeft !== null && daysLeft < 0
+                              ? 'bg-rose-500/15 text-rose-800 dark:text-rose-300'
+                              : 'bg-amber-500/15 text-amber-800 dark:text-amber-300';
+                          return (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-medium ${badgeColor}`}
+                            >
+                              {badgeLabel}
+                            </span>
+                          );
+                        })()}
                     </div>
                     <div className="jf-muted mt-0.5 text-xs">
                       {[
@@ -481,6 +675,7 @@ export function ApplicationTrackerManager() {
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       aria-label={`Status for ${app.title}`}
+                      disabled={busy || isEditingNotes || pendingStatusIds.has(app.id)}
                       value={app.status}
                       onChange={(e) =>
                         void handleStatusChange(app, e.target.value as ApplicationStatus)
@@ -531,9 +726,35 @@ export function ApplicationTrackerManager() {
                   )}
                 </div>
 
-                {/* Notes View / Editor */}
+                {/* Notes & Deadline View / Editor */}
                 {isEditingNotes ? (
-                  <div className="flex flex-col gap-2 pt-1">
+                  <div className="flex flex-col gap-2.5 pt-1">
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div>
+                        <label
+                          htmlFor={`tracker-edit-apply-by-${app.id}`}
+                          className="jf-muted mb-1 block text-xs font-medium"
+                        >
+                          Apply By Date (optional)
+                        </label>
+                        <input
+                          id={`tracker-edit-apply-by-${app.id}`}
+                          type="date"
+                          value={applyByDraft}
+                          onChange={(e) => setApplyByDraft(e.target.value)}
+                          className="jf-input w-auto py-1 text-xs"
+                        />
+                      </div>
+                      {applyByDraft && (
+                        <button
+                          type="button"
+                          onClick={() => setApplyByDraft('')}
+                          className="jf-btn-secondary px-2.5 py-1 text-xs"
+                        >
+                          Clear Date
+                        </button>
+                      )}
+                    </div>
                     <textarea
                       aria-label={`Notes for ${app.title}`}
                       rows={3}
@@ -548,7 +769,7 @@ export function ApplicationTrackerManager() {
                         onClick={() => void handleSaveNotes(app)}
                         className="jf-btn-primary px-3 py-1 text-xs"
                       >
-                        Save Notes
+                        Save Changes
                       </button>
                       <button
                         type="button"
@@ -568,10 +789,13 @@ export function ApplicationTrackerManager() {
                         onClick={() => {
                           setEditingNotesId(app.id);
                           setNotesDraft(app.notes);
+                          setApplyByDraft(app.applyByDate ?? '');
                         }}
                         className="text-xs font-medium text-[var(--jf-accent-text)] hover:underline"
                       >
-                        {app.notes ? 'Edit Notes' : 'Add Notes'}
+                        {app.notes || app.applyByDate
+                          ? 'Edit Notes & Deadline'
+                          : 'Add Notes & Deadline'}
                       </button>
                       {isConfirmingDelete ? (
                         <div className="flex items-center gap-1.5">

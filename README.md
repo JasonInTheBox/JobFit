@@ -18,8 +18,8 @@
 - **Hybrid Local Matching (Levels 1 & 2) + Optional AI (Level 3):**
   - Deterministic skill/alias matching, one-way capability implications (`GitHub Actions → CI/CD`, `React → Frontend`), optional transparent **Transferable Sibling Partial Credit (0.5×)**, experience, education, and separate categorical **Eligibility checks** (Work Authorization, Visa Sponsorship, DoD/DOE Security Clearance hierarchy, ITAR/EAR Export Control, Minimum Legal Age, Driver's License).
   - Local BM25+ and offline subword-concept embeddings with encrypted caching.
-  - Optional AI integration supporting Chrome Built-in AI (`LanguageModel`), a zero-dependency **Local Companion Gateway** ([companion/README.md](companion/README.md)), or direct BYOK (Google Gemini / OpenAI) with PII redaction, anti-fabrication validation, `not_applicable` boilerplate safeguard, grounded answer drafting, and opt-in auto-enhance.
-- **Multi-Resume Comparison, Grounded Tailoring & Application Tracker:** Compare all saved resumes locally against any job, generate grounded resume tailoring checklists (never fabricating skills), and track applications locally in your encrypted vault with Apply-By deadlines and formula-safe RFC-4180 CSV export.
+  - Optional AI integration supporting Chrome Built-in AI (`LanguageModel`), 100% local **Ollama** (`http://127.0.0.1:11434`, zero API key), a zero-dependency **Local Companion Gateway** ([companion/README.md](companion/README.md) supporting Gemini, OpenAI, and Anthropic Claude), **OpenAI-compatible endpoints** (LM Studio, vLLM, OpenRouter, Groq), or direct BYOK (Google Gemini / OpenAI) with PII redaction, origin-bound credentials, anti-fabrication validation, `not_applicable` boilerplate safeguard, grounded answer/cover-letter drafting, and opt-in auto-enhance.
+- **Multi-Resume Comparison, Grounded Tailoring & Cover Letters, and Application Tracker:** Compare all saved resumes locally against any job, generate grounded resume tailoring checklists and **Cover Letter & Role Pitch outlines/drafts** (100% offline outline + optional AI draft, never fabricating skills or motivation), and track applications locally in your encrypted vault with **Due-Soon (≤7d)** filtering, multi-mode sorting, inline deadline editing, and formula-safe RFC-4180 CSV export & import.
 - **Advanced Controlled Autofill (56 Canonical Fields):** Supports standard HTML forms, React-controlled components, open Shadow DOM, custom ARIA radio groups, async searchable comboboxes, sibling label recovery, repeated Work Experience / Education sections, live conditional-field notices, multi-step staleness invalidation, opt-in Resume PDF attachment, learned site/global field mappings, reusable custom answers, Undo, and a configurable pre-submission confirmation warning.
 - **Eye-Comfort Appearance:** 5 calibrated themes (Light, Warm Paper, Soft Dusk, Warm Charcoal, Midnight), WCAG AAA High Contrast mode, adjustable text size, and zero-shift `scrollbar-gutter: stable` layouts.
 
@@ -70,7 +70,7 @@ pnpm test:e2e             # Run Playwright Chromium E2E tests against .output/ch
 
 ## Optional Local Companion Gateway
 
-To keep long-lived Gemini or OpenAI API keys completely outside the Chrome browser, run the bundled zero-dependency companion service on `127.0.0.1`. See [companion/README.md](companion/README.md) for setup and security details.
+To keep long-lived Gemini, OpenAI, or Anthropic Claude API keys completely outside the Chrome browser, run the bundled zero-dependency companion service on `127.0.0.1`. See [companion/README.md](companion/README.md) for setup and security details.
 
 ## License
 

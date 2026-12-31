@@ -4,6 +4,7 @@ import type { JobFitAnalysisReport } from '../domain/scoring/fit-scorer';
 import {
   isSafeHttpUrl,
   normalizeUrlForDedupe,
+  parseTrackedApplicationsCsv,
   TrackedApplicationSchema,
   type ApplicationStatus,
   type TrackedApplication,
@@ -12,6 +13,7 @@ import {
   deleteTrackedApplication,
   listTrackedApplications,
   saveTrackedApplication,
+  saveTrackedApplicationsBatch,
 } from '../storage/repositories/vault-repository';
 import type { ServiceResult } from './profile-service';
 
@@ -239,5 +241,80 @@ export async function removeTrackedApplication(
     return { ok: true, data: { deleted: true } };
   } catch (err) {
     return { ok: false, error: formatError(err, 'Failed to delete tracked application.') };
+  }
+}
+
+export interface CsvImportServiceSummary {
+  importedCount: number;
+  duplicateCount: number;
+  skippedCount: number;
+  truncatedCount: number;
+  errors: string[];
+}
+
+function makeTitleCompanyKey(title: string, company: string): string | null {
+  const t = title.trim().toLowerCase();
+  const c = company.trim().toLowerCase();
+  if (!t || !c) return null;
+  return `${t}::${c}`;
+}
+
+/**
+ * Parses a CSV file locally, deduplicates against existing vault entries and
+ * within the CSV batch (by normalized URL or `(title, company)`), and stores
+ * newly validated entries in the encrypted vault.
+ */
+export async function importTrackedApplicationsFromCsv(
+  csvText: string,
+): Promise<ServiceResult<CsvImportServiceSummary>> {
+  try {
+    const parsed = parseTrackedApplicationsCsv(csvText);
+    if (parsed.fatalError) {
+      return { ok: false, error: parsed.fatalError };
+    }
+
+    const existing = await listTrackedApplications();
+    const seenUrls = new Set<string>();
+    const seenTitleCompany = new Set<string>();
+
+    for (const item of existing) {
+      const normUrl = normalizeUrlForDedupe(item.sourceUrl);
+      if (normUrl) seenUrls.add(normUrl);
+      const tcKey = makeTitleCompanyKey(item.title, item.company);
+      if (tcKey) seenTitleCompany.add(tcKey);
+    }
+
+    const toSave: TrackedApplication[] = [];
+    let duplicateCount = 0;
+
+    for (const candidate of parsed.applications) {
+      const normUrl = normalizeUrlForDedupe(candidate.sourceUrl);
+      const tcKey = makeTitleCompanyKey(candidate.title, candidate.company);
+
+      if ((normUrl && seenUrls.has(normUrl)) || (tcKey && seenTitleCompany.has(tcKey))) {
+        duplicateCount += 1;
+        continue;
+      }
+
+      toSave.push(candidate);
+      if (normUrl) seenUrls.add(normUrl);
+      if (tcKey) seenTitleCompany.add(tcKey);
+    }
+
+    // Commit all new records atomically in a single IndexedDB transaction & single sync event.
+    await saveTrackedApplicationsBatch(toSave);
+
+    return {
+      ok: true,
+      data: {
+        importedCount: toSave.length,
+        duplicateCount,
+        skippedCount: parsed.skippedCount,
+        truncatedCount: parsed.truncatedCount,
+        errors: parsed.errors,
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: formatError(err, 'Failed to import applications from CSV.') };
   }
 }

@@ -21,7 +21,7 @@ JobFit is a free, open-source, privacy-first Chrome extension that helps job see
 - **Resume Fit:** Evaluates your currently selected resume strictly against evidence present on that resume.
 - **Candidate Fit:** Evaluates your complete verified Master Profile across all experience, skills, and credentials.
 - **Preference Fit & Eligibility:** Evaluates compensation (multi-currency), target experience range, work arrangement, location, employment type, work authorization, visa sponsorship, DoD/DOE security clearance hierarchy, ITAR/EAR export control, and Apply-By deadlines separately so missing posting info is never confused with a mismatch.
-- **Local Hybrid Matching & Grounded Tailoring:** Combines deterministic skill/alias rules, one-way capability implications, optional transferable sibling partial credit (0.5×), and offline BM25+ / local embeddings with Multi-Resume Comparison, Grounded Resume Tailoring, and a local Application Tracker (with formula-safe CSV export) — all with zero external API required.
+- **Local Hybrid Matching, Grounded Tailoring & Cover Letters:** Combines deterministic skill/alias rules, one-way capability implications, optional transferable sibling partial credit (0.5×), and offline BM25+ / local embeddings with Multi-Resume Comparison, Grounded Resume Tailoring, Cover Letter & Role Pitch outlines/drafts (never fabricating skills), and a local Application Tracker (with Due-Soon filtering, sorting, inline deadline editing, and formula-safe CSV export/import) — all with zero external API required.
 
 **Conservative, User-Controlled Autofill**
 
@@ -33,7 +33,7 @@ JobFit is a free, open-source, privacy-first Chrome extension that helps job see
 
 - Stores your Master Profile, multiple tailored resumes (PDF, DOCX & plain text), tracked applications, custom answers, and learned site mappings locally in an AES-256-GCM encrypted IndexedDB vault protected by your passphrase (with inline Side Panel/Popup unlock and 5 eye-comfort themes + High Contrast).
 - Zero JobFit servers, zero user accounts, zero analytics or telemetry.
-- Optional Bring Your Own Key (BYOK), Local Companion Gateway, or Chrome Built-in AI for deeper requirement reasoning and grounded answer drafts (with contact PII redacted before external calls).
+- Optional local Ollama, Chrome Built-in AI, Local Companion Gateway (Gemini, OpenAI, Anthropic Claude), OpenAI-compatible endpoints, or direct BYOK for deeper requirement reasoning and grounded answer/cover-letter drafts (with contact PII redacted before external calls).
 
 ---
 
