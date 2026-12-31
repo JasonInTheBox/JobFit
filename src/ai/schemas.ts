@@ -4,9 +4,11 @@ import { CanonicalProfileFieldSchema } from '../domain/autofill/types';
 export const AIProviderIdSchema = z.enum([
   'disabled',
   'chrome_builtin',
+  'ollama_local',
   'local_companion',
   'gemini_direct',
   'openai_direct',
+  'openai_compatible',
 ]);
 export type AIProviderId = z.infer<typeof AIProviderIdSchema>;
 
@@ -91,13 +93,45 @@ export const AIProviderConfigSchema = z
       return;
     }
 
-    if (cfg.providerId === 'local_companion') {
+    if (cfg.providerId === 'local_companion' || cfg.providerId === 'ollama_local') {
       if (parsed.protocol !== 'http:' || !isLoopbackHostname(parsed.hostname)) {
         ctx.addIssue({
           code: 'custom',
           path: ['endpointUrl'],
           message:
-            'Local Companion URL must use http://127.0.0.1:<port> or http://localhost:<port>.',
+            cfg.providerId === 'ollama_local'
+              ? 'Ollama URL must use http://127.0.0.1:<port> or http://localhost:<port>.'
+              : 'Local Companion URL must use http://127.0.0.1:<port> or http://localhost:<port>.',
+        });
+      }
+      return;
+    }
+
+    if (cfg.providerId === 'openai_compatible') {
+      if (parsed.protocol === 'http:') {
+        if (!isLoopbackHostname(parsed.hostname)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['endpointUrl'],
+            message:
+              'Non-local OpenAI-compatible endpoints must use https:// (http:// is allowed only on 127.0.0.1 or localhost).',
+          });
+        }
+        return;
+      }
+      if (parsed.protocol !== 'https:') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['endpointUrl'],
+          message: 'OpenAI-compatible endpoints must use https:// or loopback http://.',
+        });
+        return;
+      }
+      if (isPrivateOrInternalHost(parsed.hostname)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['endpointUrl'],
+          message: 'Remote HTTPS endpoints cannot target loopback or private network hosts.',
         });
       }
       return;

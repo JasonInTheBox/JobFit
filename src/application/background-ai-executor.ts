@@ -1,5 +1,9 @@
 import { AIProviderError } from '../ai/providers/http-utils';
-import { getRequiredEndpointOriginPattern, resolveAIProvider } from '../ai/providers/registry';
+import {
+  getRequiredEndpointOriginPattern,
+  isRemoteDirectCloudConfig,
+  resolveAIProvider,
+} from '../ai/providers/registry';
 import type { AIProviderRuntimeContext } from '../ai/provider-interface';
 import type { AIProviderConfig } from '../ai/schemas';
 import type { AIRouterHandlers } from '../browser/messaging/background-router';
@@ -70,10 +74,7 @@ async function prepareExecutionContext(
   }
 
   // Fail closed BEFORE decrypting credentials if direct browser risk is not acknowledged.
-  if (
-    (config.providerId === 'gemini_direct' || config.providerId === 'openai_direct') &&
-    !config.directBrowserRiskAcknowledged
-  ) {
+  if (isRemoteDirectCloudConfig(config) && !config.directBrowserRiskAcknowledged) {
     return {
       ok: false,
       error: {
@@ -119,7 +120,12 @@ async function prepareExecutionContext(
     try {
       credential = await loadProviderCredential(config.providerId);
     } catch (err) {
-      return { ok: false, error: mapProviderError(err) };
+      // Loopback OpenAI-compatible servers (e.g. LM Studio / vLLM) do not require a key.
+      const isOptionalLoopbackKey =
+        config.providerId === 'openai_compatible' && !isRemoteDirectCloudConfig(config);
+      if (!isOptionalLoopbackKey) {
+        return { ok: false, error: mapProviderError(err) };
+      }
     }
   }
 

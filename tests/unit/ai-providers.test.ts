@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { chromeBuiltInProvider } from '../../src/ai/providers/chrome-builtin-provider';
 import { geminiDirectProvider } from '../../src/ai/providers/gemini-provider';
 import { localCompanionProvider } from '../../src/ai/providers/local-companion-provider';
+import { ollamaLocalProvider } from '../../src/ai/providers/ollama-provider';
+import { openAICompatibleProvider } from '../../src/ai/providers/openai-compatible-provider';
 import { openaiDirectProvider } from '../../src/ai/providers/openai-provider';
 import { DEFAULT_AI_CONFIG, type AIProviderConfig } from '../../src/ai/schemas';
 
@@ -358,5 +360,154 @@ describe('AI provider adapters (mocked)', () => {
         },
       ),
     ).rejects.toThrow(/MAX_TOKENS/i);
+  });
+
+  it('OllamaLocalProvider checks /api/tags, rejects non-loopback hosts, and evaluates via /api/chat without API keys', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/tags')) {
+        return new Response(JSON.stringify({ models: [{ name: 'llama3.2:latest' }] }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          message: {
+            content: JSON.stringify({
+              evaluations: [
+                {
+                  requirementId: 'r1',
+                  status: 'fully_supported',
+                  supportingEvidenceIds: ['ev1'],
+                  explanation: 'Verified Python evidence.',
+                },
+              ],
+            }),
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Non-loopback rejected
+    const badHost = await ollamaLocalProvider.checkAvailability({
+      config: {
+        ...baseConfig,
+        providerId: 'ollama_local',
+        model: 'llama3.2',
+        endpointUrl: 'http://192.168.1.9:11434',
+      },
+      credential: null,
+    });
+    expect(badHost.state).toBe('unavailable');
+
+    // Missing model gives helpful ollama pull guidance
+    const missingModel = await ollamaLocalProvider.checkAvailability({
+      config: { ...baseConfig, providerId: 'ollama_local', model: 'qwen2.5:14b' },
+      credential: null,
+    });
+    expect(missingModel.state).toBe('unavailable');
+    expect(missingModel.message).toMatch(/ollama pull qwen2\.5:14b/i);
+
+    // Installed model succeeds (matches llama3.2 -> llama3.2:latest)
+    const ok = await ollamaLocalProvider.checkAvailability({
+      config: { ...baseConfig, providerId: 'ollama_local', model: 'llama3.2' },
+      credential: null,
+    });
+    expect(ok.state).toBe('available');
+
+    const evalRes = await ollamaLocalProvider.evaluateRequirements(
+      {
+        requirements: [
+          {
+            id: 'r1',
+            category: 'required_skills',
+            priority: 'required',
+            description: 'Python',
+            sourceText: 'Python required',
+          },
+        ],
+        evidence: [{ id: 'ev1', section: 'skills', excerpt: 'Python' }],
+      },
+      {
+        config: { ...baseConfig, providerId: 'ollama_local', model: 'llama3.2' },
+        credential: null,
+      },
+    );
+    expect(evalRes.evaluations[0]?.status).toBe('fully_supported');
+  });
+
+  it('OpenAICompatibleProvider allows keyless loopback LM Studio, enforces HTTPS + key + consent for remote gateways, and never doubles /v1', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    draftText: 'Grounded answer.',
+                    citedEvidenceIds: ['ev1'],
+                    missingInformation: [],
+                    isIncomplete: false,
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    // Loopback with /v1 suffix works without API key or cloud risk modal
+    const localDraft = await openAICompatibleProvider.draftAnswer(
+      {
+        question: 'Why?',
+        jobSummary: 'Role',
+        evidence: [{ id: 'ev1', section: 's', excerpt: 'x' }],
+      },
+      {
+        config: {
+          ...baseConfig,
+          providerId: 'openai_compatible',
+          model: 'local-llama',
+          endpointUrl: 'http://127.0.0.1:1234/v1',
+          directBrowserRiskAcknowledged: false,
+        },
+        credential: null,
+      },
+    );
+    expect(localDraft.draftText).toBe('Grounded answer.');
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(calledUrl).toBe('http://127.0.0.1:1234/v1/chat/completions');
+    expect((calledInit.headers as Record<string, string>).Authorization).toBeUndefined();
+
+    // Remote HTTPS without risk acknowledgement is blocked
+    const noConsent = await openAICompatibleProvider.checkAvailability({
+      config: {
+        ...baseConfig,
+        providerId: 'openai_compatible',
+        model: 'openai/gpt-4o-mini',
+        endpointUrl: 'https://openrouter.ai/api/v1',
+        directBrowserRiskAcknowledged: false,
+      },
+      credential: 'sk-or-test',
+    });
+    expect(noConsent.state).toBe('not_configured');
+
+    // Non-loopback HTTP is rejected
+    const badHttp = await openAICompatibleProvider.checkAvailability({
+      config: {
+        ...baseConfig,
+        providerId: 'openai_compatible',
+        model: 'm',
+        endpointUrl: 'http://example.com/v1',
+        directBrowserRiskAcknowledged: true,
+      },
+      credential: 'sk-test',
+    });
+    expect(badHttp.state).toBe('unavailable');
   });
 });

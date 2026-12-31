@@ -21,7 +21,12 @@ const COMPANION_TOKEN = (process.env.JOBFIT_COMPANION_TOKEN || '').trim();
 const EXTENSION_ID = (process.env.JOBFIT_EXTENSION_ID || '').trim();
 const UPSTREAM = (process.env.JOBFIT_UPSTREAM_PROVIDER || 'gemini').trim().toLowerCase();
 const DEFAULT_MODEL =
-  process.env.JOBFIT_DEFAULT_MODEL || (UPSTREAM === 'openai' ? 'gpt-4o-mini' : 'gemini-2.5-flash');
+  process.env.JOBFIT_DEFAULT_MODEL ||
+  (UPSTREAM === 'openai'
+    ? 'gpt-4o-mini'
+    : UPSTREAM === 'anthropic'
+      ? 'claude-sonnet-4-20250514'
+      : 'gemini-2.5-flash');
 const MAX_BODY_BYTES = 256 * 1024;
 const UPSTREAM_TIMEOUT_MS = 45_000;
 const DELIMITER_TAG_RE =
@@ -100,18 +105,24 @@ if (!/^[a-p]{32}$/.test(EXTENSION_ID)) {
   );
   process.exit(1);
 }
-if (UPSTREAM !== 'gemini' && UPSTREAM !== 'openai') {
-  console.error('JOBFIT_UPSTREAM_PROVIDER must be "gemini" or "openai".');
+if (UPSTREAM !== 'gemini' && UPSTREAM !== 'openai' && UPSTREAM !== 'anthropic') {
+  console.error('JOBFIT_UPSTREAM_PROVIDER must be "gemini", "openai", or "anthropic".');
   process.exit(1);
 }
 const UPSTREAM_KEY =
   UPSTREAM === 'gemini'
     ? (process.env.GEMINI_API_KEY || '').trim()
-    : (process.env.OPENAI_API_KEY || '').trim();
+    : UPSTREAM === 'anthropic'
+      ? (process.env.ANTHROPIC_API_KEY || '').trim()
+      : (process.env.OPENAI_API_KEY || '').trim();
 if (!UPSTREAM_KEY) {
-  console.error(
-    `Missing upstream credential: set ${UPSTREAM === 'gemini' ? 'GEMINI_API_KEY' : 'OPENAI_API_KEY'}.`,
-  );
+  const expectedEnv =
+    UPSTREAM === 'gemini'
+      ? 'GEMINI_API_KEY'
+      : UPSTREAM === 'anthropic'
+        ? 'ANTHROPIC_API_KEY'
+        : 'OPENAI_API_KEY';
+  console.error(`Missing upstream credential: set ${expectedEnv}.`);
   process.exit(1);
 }
 
@@ -279,6 +290,37 @@ async function callUpstreamJson({
       .filter((p) => !p?.thought)
       .map((p) => p.text || '')
       .join('');
+    return extractJsonObject(text);
+  }
+
+  if (UPSTREAM === 'anthropic') {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': UPSTREAM_KEY,
+        'anthropic-version': '2023-06-01',
+      },
+      redirect: 'error',
+      signal: combinedSignal,
+      body: JSON.stringify({
+        model: safeModel,
+        max_tokens: maxTokens,
+        temperature: temp,
+        system: systemInstruction,
+        messages: [{ role: 'user', content: userPrompt }],
+      }),
+    });
+    if (!res.ok) {
+      throw Object.assign(new Error(`Upstream Anthropic returned HTTP ${res.status}.`), {
+        status: mapUpstreamStatus(res.status),
+      });
+    }
+    const data = await res.json();
+    const text = (Array.isArray(data?.content) ? data.content : [])
+      .filter((b) => b?.type === 'text' && typeof b.text === 'string')
+      .map((b) => b.text)
+      .join('\n');
     return extractJsonObject(text);
   }
 

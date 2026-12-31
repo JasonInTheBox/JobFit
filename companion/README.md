@@ -1,6 +1,6 @@
 # JobFit Local Companion Gateway (Optional)
 
-The **JobFit Local Companion Gateway** is an optional, zero-dependency Node.js (>= 22) localhost service that keeps your long-lived cloud AI API keys (`GEMINI_API_KEY` or `OPENAI_API_KEY`) **outside the browser extension** in local process environment variables.
+The **JobFit Local Companion Gateway** is an optional, zero-dependency Node.js (>= 22) localhost service that keeps your long-lived cloud AI API keys (`GEMINI_API_KEY`, `OPENAI_API_KEY`, or `ANTHROPIC_API_KEY`) **outside the browser extension** in local process environment variables.
 
 ## Why use the Local Companion instead of Direct Browser BYOK?
 
@@ -21,8 +21,8 @@ Major AI providers discourage storing long-lived API keys inside browser environ
    ```powershell
    $env:JOBFIT_EXTENSION_ID = "<your-32-char-extension-id>"
    $env:JOBFIT_COMPANION_TOKEN = "<your-generated-token>"
-   $env:JOBFIT_UPSTREAM_PROVIDER = "gemini"   # or "openai"
-   $env:GEMINI_API_KEY = "<your-gemini-key>"  # or OPENAI_API_KEY
+   $env:JOBFIT_UPSTREAM_PROVIDER = "gemini"   # "gemini", "openai", or "anthropic"
+   $env:GEMINI_API_KEY = "<your-gemini-key>"  # or OPENAI_API_KEY / ANTHROPIC_API_KEY
    node companion/server.mjs
    ```
 4. In JobFit **Options → AI Providers**:

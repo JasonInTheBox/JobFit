@@ -10,10 +10,13 @@ import {
   clearAICredential,
   DEFAULT_COMPANION_ENDPOINT,
   DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   getAIConfig,
   getRequiredEndpointOriginPattern,
   hasEndpointHostPermission,
+  isRemoteDirectCloudConfig,
   requestEndpointHostPermission,
   saveAIConfig,
   saveAICredential,
@@ -43,9 +46,16 @@ const PROVIDER_OPTIONS: Array<{
     defaultModel: 'chrome-on-device',
   },
   {
+    id: 'ollama_local',
+    label: 'Ollama (Local — No API Key)',
+    shortDesc: '100% private local models via http://127.0.0.1:11434.',
+    defaultModel: 'llama3.2',
+    defaultEndpoint: DEFAULT_OLLAMA_BASE_URL,
+  },
+  {
     id: 'local_companion',
     label: 'Local Companion Gateway (Recommended BYOK)',
-    shortDesc: 'Keeps your API key outside Chrome via localhost.',
+    shortDesc: 'Keeps Gemini, OpenAI, or Anthropic Claude keys outside Chrome via localhost.',
     defaultModel: 'gemini-2.5-flash',
     defaultEndpoint: DEFAULT_COMPANION_ENDPOINT,
   },
@@ -62,6 +72,14 @@ const PROVIDER_OPTIONS: Array<{
     shortDesc: 'Calls OpenAI directly from the extension service worker.',
     defaultModel: 'gpt-4o-mini',
     defaultEndpoint: DEFAULT_OPENAI_BASE_URL,
+  },
+  {
+    id: 'openai_compatible',
+    label: 'OpenAI-Compatible Endpoint (Custom / LM Studio / vLLM)',
+    shortDesc:
+      'Connect to local loopback servers (no key needed) or HTTPS gateways (OpenRouter, Groq).',
+    defaultModel: 'local-model',
+    defaultEndpoint: DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   },
 ];
 
@@ -92,7 +110,8 @@ export function AIProviderSettings() {
     const [credExists, permGranted] = await Promise.all([
       providerId === 'local_companion' ||
       providerId === 'gemini_direct' ||
-      providerId === 'openai_direct'
+      providerId === 'openai_direct' ||
+      providerId === 'openai_compatible'
         ? checkHasAICredential(providerId)
         : Promise.resolve(false),
       hasEndpointHostPermission(cfg),
@@ -129,9 +148,11 @@ export function AIProviderSettings() {
     };
   }, [refreshAuxStatus]);
 
-  const isDirectCloud =
-    config.providerId === 'gemini_direct' || config.providerId === 'openai_direct';
-  const needsCredential = config.providerId === 'local_companion' || isDirectCloud;
+  const isDirectCloud = isRemoteDirectCloudConfig(config);
+  const needsCredential =
+    config.providerId === 'local_companion' ||
+    config.providerId === 'openai_compatible' ||
+    isDirectCloud;
   const originPattern = getRequiredEndpointOriginPattern(config);
 
   const handleProviderChange = (nextId: AIProviderId) => {
@@ -172,7 +193,13 @@ export function AIProviderSettings() {
 
   const executeSaveCredential = async (overrideConfig?: AIProviderConfig) => {
     const targetCfg = overrideConfig ?? config;
-    if (targetCfg.providerId === 'disabled' || targetCfg.providerId === 'chrome_builtin') return;
+    if (
+      targetCfg.providerId === 'disabled' ||
+      targetCfg.providerId === 'chrome_builtin' ||
+      targetCfg.providerId === 'ollama_local'
+    ) {
+      return;
+    }
     if (!secretInput.trim()) return;
     setBusy(true);
     setStatusMessage(null);
@@ -210,7 +237,13 @@ export function AIProviderSettings() {
   };
 
   const handleClearCredential = async () => {
-    if (config.providerId === 'disabled' || config.providerId === 'chrome_builtin') return;
+    if (
+      config.providerId === 'disabled' ||
+      config.providerId === 'chrome_builtin' ||
+      config.providerId === 'ollama_local'
+    ) {
+      return;
+    }
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
@@ -264,7 +297,8 @@ export function AIProviderSettings() {
         secretInput.trim() &&
         (targetCfg.providerId === 'local_companion' ||
           targetCfg.providerId === 'gemini_direct' ||
-          targetCfg.providerId === 'openai_direct')
+          targetCfg.providerId === 'openai_direct' ||
+          targetCfg.providerId === 'openai_compatible')
       ) {
         const credSaved = await saveAICredential(targetCfg.providerId, secretInput);
         if (!mountedRef.current) return;
@@ -440,7 +474,13 @@ export function AIProviderSettings() {
                     value={config.model}
                     onChange={(e) => setConfig({ ...config, model: e.target.value })}
                     placeholder={
-                      config.providerId === 'openai_direct' ? 'gpt-4o-mini' : 'gemini-2.5-flash'
+                      config.providerId === 'ollama_local'
+                        ? 'llama3.2'
+                        : config.providerId === 'openai_direct'
+                          ? 'gpt-4o-mini'
+                          : config.providerId === 'openai_compatible'
+                            ? 'local-model or openrouter model ID'
+                            : 'gemini-2.5-flash'
                     }
                     className="jf-input text-xs"
                   />
@@ -450,7 +490,11 @@ export function AIProviderSettings() {
                   <span className="font-medium">
                     {config.providerId === 'local_companion'
                       ? 'Local Companion URL'
-                      : 'API Base URL (HTTPS)'}
+                      : config.providerId === 'ollama_local'
+                        ? 'Local Ollama URL'
+                        : config.providerId === 'openai_compatible'
+                          ? 'Endpoint Base URL (Loopback HTTP or HTTPS)'
+                          : 'API Base URL (HTTPS)'}
                   </span>
                   <input
                     value={config.endpointUrl ?? ''}
@@ -463,9 +507,13 @@ export function AIProviderSettings() {
                     placeholder={
                       config.providerId === 'local_companion'
                         ? DEFAULT_COMPANION_ENDPOINT
-                        : config.providerId === 'openai_direct'
-                          ? DEFAULT_OPENAI_BASE_URL
-                          : DEFAULT_GEMINI_BASE_URL
+                        : config.providerId === 'ollama_local'
+                          ? DEFAULT_OLLAMA_BASE_URL
+                          : config.providerId === 'openai_compatible'
+                            ? DEFAULT_OPENAI_COMPATIBLE_BASE_URL
+                            : config.providerId === 'openai_direct'
+                              ? DEFAULT_OPENAI_BASE_URL
+                              : DEFAULT_GEMINI_BASE_URL
                     }
                     className="jf-input text-xs"
                   />
@@ -479,7 +527,9 @@ export function AIProviderSettings() {
                       <label htmlFor="ai-provider-credential" className="font-semibold">
                         {config.providerId === 'local_companion'
                           ? 'Companion Bearer Token'
-                          : 'Provider API Key'}
+                          : config.providerId === 'openai_compatible' && !isDirectCloud
+                            ? 'API Key (Optional for Localhost)'
+                            : 'Provider API Key'}
                       </label>
                       <InfoHint label="API key security note">
                         {isDirectCloud

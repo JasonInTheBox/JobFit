@@ -3,8 +3,14 @@ import type { EvidencePromptItem, RequirementPromptItem } from '../ai/prompts/bu
 import { chromeBuiltInProvider } from '../ai/providers/chrome-builtin-provider';
 import { DEFAULT_GEMINI_BASE_URL } from '../ai/providers/gemini-provider';
 import { DEFAULT_COMPANION_ENDPOINT } from '../ai/providers/local-companion-provider';
+import { DEFAULT_OLLAMA_BASE_URL } from '../ai/providers/ollama-provider';
+import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL } from '../ai/providers/openai-compatible-provider';
 import { DEFAULT_OPENAI_BASE_URL } from '../ai/providers/openai-provider';
-import { getRequiredEndpointOriginPattern, resolveAIProvider } from '../ai/providers/registry';
+import {
+  getRequiredEndpointOriginPattern,
+  isRemoteDirectCloudConfig,
+  resolveAIProvider,
+} from '../ai/providers/registry';
 import {
   redactPiiFromText,
   sanitizeFieldsForAIClassification,
@@ -77,8 +83,11 @@ import type { ServiceResult } from './profile-service';
 export {
   DEFAULT_COMPANION_ENDPOINT,
   DEFAULT_GEMINI_BASE_URL,
+  DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OPENAI_BASE_URL,
+  DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   getRequiredEndpointOriginPattern,
+  isRemoteDirectCloudConfig,
 };
 
 const BOOLEAN_CHECKBOX_FIELDS = new Set<CanonicalProfileField>([
