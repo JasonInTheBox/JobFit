@@ -1,0 +1,68 @@
+import type { AIProvider } from '../provider-interface';
+import {
+  isLoopbackHostname,
+  isPrivateOrInternalHost,
+  type AIProviderConfig,
+  type AIProviderId,
+} from '../schemas';
+import { chromeBuiltInProvider } from './chrome-builtin-provider';
+import { DEFAULT_GEMINI_BASE_URL, geminiDirectProvider } from './gemini-provider';
+import { getOriginPermissionPattern } from './http-utils';
+import { DEFAULT_COMPANION_ENDPOINT, localCompanionProvider } from './local-companion-provider';
+import { DEFAULT_OPENAI_BASE_URL, openaiDirectProvider } from './openai-provider';
+
+const PROVIDERS: Record<Exclude<AIProviderId, 'disabled'>, AIProvider> = {
+  chrome_builtin: chromeBuiltInProvider,
+  local_companion: localCompanionProvider,
+  gemini_direct: geminiDirectProvider,
+  openai_direct: openaiDirectProvider,
+};
+
+/**
+ * Resolves the explicitly configured AI provider.
+ * Invariant: Never silently switches to another provider when one fails or is disabled.
+ */
+export function resolveAIProvider(providerId: AIProviderId): AIProvider | null {
+  if (providerId === 'disabled') return null;
+  return PROVIDERS[providerId];
+}
+
+export function getEffectiveEndpointUrl(config: AIProviderConfig): string | null {
+  const custom = config.endpointUrl?.trim() || undefined;
+  switch (config.providerId) {
+    case 'disabled':
+    case 'chrome_builtin':
+      return null;
+    case 'local_companion': {
+      const candidate = custom ?? DEFAULT_COMPANION_ENDPOINT;
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'http:' || !isLoopbackHostname(parsed.hostname)) return null;
+        return candidate;
+      } catch {
+        return null;
+      }
+    }
+    case 'gemini_direct':
+    case 'openai_direct': {
+      const candidate =
+        custom ??
+        (config.providerId === 'gemini_direct' ? DEFAULT_GEMINI_BASE_URL : DEFAULT_OPENAI_BASE_URL);
+      try {
+        const parsed = new URL(candidate);
+        if (parsed.protocol !== 'https:' || isPrivateOrInternalHost(parsed.hostname)) {
+          return null;
+        }
+        return candidate;
+      } catch {
+        return null;
+      }
+    }
+  }
+}
+
+export function getRequiredEndpointOriginPattern(config: AIProviderConfig): string | null {
+  const url = getEffectiveEndpointUrl(config);
+  if (!url) return null;
+  return getOriginPermissionPattern(url);
+}

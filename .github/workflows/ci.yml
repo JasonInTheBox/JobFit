@@ -1,0 +1,70 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Enable Corepack & pnpm
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Unit, Integration, and Evaluation Tests
+        run: pnpm test
+
+      - name: Build production MV3 extension
+        run: pnpm build
+
+      - name: Audit production MV3 bundle, CSP, and permissions
+        run: pnpm audit:bundle
+
+      - name: Audit production dependencies
+        run: pnpm audit --prod --audit-level=moderate
+
+      - name: Package Chrome Web Store release zip
+        run: pnpm zip
+
+      - name: Install Playwright Chromium for E2E
+        run: pnpm exec playwright install chromium --with-deps
+
+      - name: Run Playwright Extension E2E Tests
+        run: pnpm test:e2e
+
+      - name: Upload Playwright E2E report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14

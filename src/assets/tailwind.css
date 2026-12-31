@@ -1,0 +1,486 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Comfortable readable typography scale for compact extension surfaces */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.45;
+  --text-sm: 0.90625rem;
+  --text-sm--line-height: 1.5;
+}
+
+@layer base {
+  :root {
+    font-size: 16px;
+    /* 1. Light (Daylight — Apple / macOS Native Utility) */
+    --jf-canvas: #f5f5f7;
+    --jf-surface: #ffffff;
+    --jf-surface-subtle: #efeff4;
+    --jf-surface-hover: #e5e5ea;
+    --jf-input-bg: #f1f2f6;
+    --jf-input-bg-focus: #ffffff;
+    --jf-fg: #1d1d1f;
+    --jf-fg-muted: #515154;
+    --jf-separator: rgba(60, 60, 67, 0.14);
+    --jf-border-strong: rgba(60, 60, 67, 0.22);
+    --jf-accent: #0066cc;
+    --jf-accent-hover: #0052a3;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #0066cc;
+    --jf-accent-soft: rgba(0, 102, 204, 0.11);
+    --jf-accent-ring: rgba(0, 102, 204, 0.22);
+    --jf-focus: #0066cc;
+    --jf-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04), 0 0 0 1px rgba(0, 0, 0, 0.05);
+    --jf-shadow-segment: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 1px rgba(0, 0, 0, 0.05);
+  }
+
+  /* 5. Midnight (Refined Deep Dark — softened from harsh pure black) */
+  .dark {
+    --jf-canvas: #131316;
+    --jf-surface: #1e1e22;
+    --jf-surface-subtle: #2a2a30;
+    --jf-surface-hover: #36363e;
+    --jf-input-bg: #25252b;
+    --jf-input-bg-focus: #1b1b20;
+    --jf-fg: #f3f3f6;
+    --jf-fg-muted: #c6c6ce;
+    --jf-separator: rgba(255, 255, 255, 0.13);
+    --jf-border-strong: rgba(255, 255, 255, 0.22);
+    --jf-accent: #0066d6;
+    --jf-accent-hover: #0055b3;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #62b2ff;
+    --jf-accent-soft: rgba(98, 178, 255, 0.17);
+    --jf-accent-ring: rgba(98, 178, 255, 0.28);
+    --jf-focus: #62b2ff;
+    --jf-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --jf-shadow-segment: 0 1px 3px rgba(0, 0, 0, 0.4), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  /* 2. Warm Paper (Low-Glare Cream Daylight) */
+  :root[data-theme-preset='warm'] {
+    --jf-canvas: #efeae0;
+    --jf-surface: #f8f5ee;
+    --jf-surface-subtle: #e6dfd2;
+    --jf-surface-hover: #ddd4c3;
+    --jf-input-bg: #ebe4d8;
+    --jf-input-bg-focus: #fcfaf6;
+    --jf-fg: #211c16;
+    --jf-fg-muted: #564c40;
+    --jf-separator: rgba(68, 55, 40, 0.15);
+    --jf-border-strong: rgba(68, 55, 40, 0.24);
+    --jf-accent: #0062c4;
+    --jf-accent-hover: #004ea0;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #0062c4;
+    --jf-accent-ring: rgba(0, 98, 196, 0.22);
+  }
+
+  /* 3. Soft Dusk (Eye-Comfortable Mid-Tone Cool Slate Dim) */
+  :root.dark[data-theme-preset='dusk'] {
+    --jf-canvas: #282c34;
+    --jf-surface: #323741;
+    --jf-surface-subtle: #3d4350;
+    --jf-surface-hover: #474e5e;
+    --jf-input-bg: #383e4a;
+    --jf-input-bg-focus: #2d323c;
+    --jf-fg: #eef1f6;
+    --jf-fg-muted: #c8d0de;
+    --jf-separator: rgba(226, 232, 240, 0.14);
+    --jf-border-strong: rgba(226, 232, 240, 0.24);
+    --jf-accent: #0066d6;
+    --jf-accent-hover: #0055b3;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #7cc0ff;
+    --jf-accent-soft: rgba(124, 192, 255, 0.18);
+    --jf-accent-ring: rgba(124, 192, 255, 0.3);
+    --jf-focus: #7cc0ff;
+    --jf-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.2), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --jf-shadow-segment: 0 1px 3px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  }
+
+  /* 4. Warm Charcoal (Eye-Comfortable Mid-Tone Warm Stone Dim) */
+  :root.dark[data-theme-preset='charcoal'],
+  :root.dark[data-theme-preset='warm'] {
+    --jf-canvas: #262320;
+    --jf-surface: #312d29;
+    --jf-surface-subtle: #3d3832;
+    --jf-surface-hover: #49433c;
+    --jf-input-bg: #38332d;
+    --jf-input-bg-focus: #2b2723;
+    --jf-fg: #f4efe8;
+    --jf-fg-muted: #d2c8ba;
+    --jf-separator: rgba(245, 235, 220, 0.14);
+    --jf-border-strong: rgba(245, 235, 220, 0.24);
+    --jf-accent: #0066d6;
+    --jf-accent-hover: #0055b3;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #7ec2ff;
+    --jf-accent-soft: rgba(126, 194, 255, 0.18);
+    --jf-accent-ring: rgba(126, 194, 255, 0.3);
+    --jf-focus: #7ec2ff;
+    --jf-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22), 0 0 0 1px rgba(245, 235, 220, 0.08);
+    --jf-shadow-segment: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(245, 235, 220, 0.09);
+  }
+
+  /* High Contrast Accessibility Mode (WCAG AAA contrast >= 9:1) */
+  :root[data-theme-preset='high_contrast'] {
+    --jf-canvas: #ffffff;
+    --jf-surface: #ffffff;
+    --jf-surface-subtle: #ededf0;
+    --jf-surface-hover: #e0e0e6;
+    --jf-input-bg: #ffffff;
+    --jf-input-bg-focus: #ffffff;
+    --jf-fg: #000000;
+    --jf-fg-muted: #1c1c1e;
+    --jf-separator: #1c1c1e;
+    --jf-border-strong: #000000;
+    --jf-accent: #003ec7;
+    --jf-accent-hover: #002a8c;
+    --jf-accent-fg: #ffffff;
+    --jf-accent-text: #003ec7;
+    --jf-accent-soft: rgba(0, 62, 199, 0.14);
+    --jf-accent-ring: rgba(0, 62, 199, 0.3);
+    --jf-focus: #000000;
+    --jf-shadow-card: 0 0 0 1.5px #000000;
+    --jf-shadow-segment: 0 0 0 1.5px #000000;
+  }
+
+  :root.dark[data-theme-preset='high_contrast'] {
+    --jf-canvas: #000000;
+    --jf-surface: #0a0a0c;
+    --jf-surface-subtle: #1c1c1e;
+    --jf-surface-hover: #2c2c2e;
+    --jf-input-bg: #0a0a0c;
+    --jf-input-bg-focus: #000000;
+    --jf-fg: #ffffff;
+    --jf-fg-muted: #f2f2f7;
+    --jf-separator: #e5e5ea;
+    --jf-border-strong: #ffffff;
+    --jf-accent: #66b5ff;
+    --jf-accent-hover: #94ccff;
+    --jf-accent-fg: #000000;
+    --jf-accent-text: #8ac6ff;
+    --jf-accent-soft: rgba(138, 198, 255, 0.22);
+    --jf-accent-ring: rgba(138, 198, 255, 0.4);
+    --jf-focus: #ffffff;
+    --jf-shadow-card: 0 0 0 1.5px #ffffff;
+    --jf-shadow-segment: 0 0 0 1.5px #ffffff;
+  }
+
+  /* User-configurable readable text scale */
+  :root[data-font-scale='comfortable'] {
+    font-size: 17.5px;
+  }
+
+  :root[data-font-scale='large'] {
+    font-size: 19px;
+  }
+
+  /* Reserve vertical scrollbar gutter on Dashboard and Side Panel root scrollers so
+     switching between short and tall tabs/sections never causes horizontal layout shift on Windows,
+     while keeping the compact fixed-width Popup symmetric (Review L13). */
+  :root:not([data-surface='popup']) {
+    scrollbar-gutter: stable;
+  }
+
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--jf-border-strong) transparent;
+  }
+
+  /* Use `clip` (never `hidden`) so viewport-relative `position: sticky` keeps working */
+  html,
+  body {
+    overflow-x: clip;
+    background-color: var(--jf-canvas);
+    color: var(--jf-fg);
+    line-height: 1.5;
+    font-family:
+      -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Segoe UI', Roboto, system-ui,
+      sans-serif;
+  }
+
+  .jf-stable-scroll {
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--jf-border-strong) transparent;
+  }
+
+  /* Harmonize secondary Tailwind slate utilities with all 5 eye-comfort palettes */
+  :root.dark .text-slate-500:not([class*='dark:text-']),
+  :root.dark .text-slate-400:not([class*='dark:text-']),
+  :root.dark .dark\:text-slate-400 {
+    color: var(--jf-fg-muted);
+  }
+
+  :root[data-theme-preset='warm'] .bg-white,
+  :root[data-theme-preset='high_contrast'] .bg-white {
+    background-color: var(--jf-surface);
+  }
+
+  :root[data-theme-preset='warm'] .bg-slate-50,
+  :root[data-theme-preset='high_contrast'] .bg-slate-50 {
+    background-color: var(--jf-surface-subtle);
+  }
+
+  :root[data-theme-preset='warm'] .border-slate-200,
+  :root[data-theme-preset='warm'] .border-slate-300,
+  :root[data-theme-preset='high_contrast'] .border-slate-200,
+  :root[data-theme-preset='high_contrast'] .border-slate-300 {
+    border-color: var(--jf-border-strong);
+  }
+
+  :root.dark[data-theme-preset='dusk'] .dark\:bg-slate-900,
+  :root.dark[data-theme-preset='dusk'] .dark\:bg-slate-950,
+  :root.dark[data-theme-preset='charcoal'] .dark\:bg-slate-900,
+  :root.dark[data-theme-preset='charcoal'] .dark\:bg-slate-950,
+  :root.dark[data-theme-preset='warm'] .dark\:bg-slate-900,
+  :root.dark[data-theme-preset='warm'] .dark\:bg-slate-950,
+  :root.dark[data-theme-preset='high_contrast'] .dark\:bg-slate-900,
+  :root.dark[data-theme-preset='high_contrast'] .dark\:bg-slate-950 {
+    background-color: var(--jf-surface);
+  }
+
+  :root.dark[data-theme-preset='dusk'] .dark\:border-slate-800,
+  :root.dark[data-theme-preset='dusk'] .dark\:border-slate-700,
+  :root.dark[data-theme-preset='charcoal'] .dark\:border-slate-800,
+  :root.dark[data-theme-preset='charcoal'] .dark\:border-slate-700,
+  :root.dark[data-theme-preset='warm'] .dark\:border-slate-800,
+  :root.dark[data-theme-preset='warm'] .dark\:border-slate-700,
+  :root.dark[data-theme-preset='high_contrast'] .dark\:border-slate-800,
+  :root.dark[data-theme-preset='high_contrast'] .dark\:border-slate-700 {
+    border-color: var(--jf-border-strong);
+  }
+
+  :root[data-theme-preset='high_contrast'] .text-slate-500,
+  :root[data-theme-preset='high_contrast'] .text-slate-600 {
+    color: var(--jf-fg);
+  }
+
+  :root.dark[data-theme-preset='high_contrast'] .dark\:text-slate-300,
+  :root.dark[data-theme-preset='high_contrast'] .dark\:text-slate-400 {
+    color: var(--jf-fg);
+  }
+
+  /* WCAG 2.1 AA visible keyboard focus ring */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid var(--jf-focus);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Inset-grouped Apple / macOS utility card */
+  .jf-group {
+    background-color: var(--jf-surface);
+    border-radius: 12px;
+    box-shadow: var(--jf-shadow-card);
+    overflow: hidden;
+  }
+
+  .jf-group-padded {
+    background-color: var(--jf-surface);
+    border-radius: 12px;
+    box-shadow: var(--jf-shadow-card);
+    padding: 0.875rem;
+  }
+
+  .jf-divider {
+    border-color: var(--jf-separator);
+  }
+
+  .jf-muted {
+    color: var(--jf-fg-muted);
+  }
+
+  /* macOS Segmented Control */
+  .jf-segmented {
+    background-color: var(--jf-surface-subtle);
+    border-radius: 9px;
+    padding: 3px;
+    gap: 2px;
+  }
+
+  .jf-segmented-item {
+    border-radius: 7px;
+    font-weight: 500;
+    color: var(--jf-fg-muted);
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .jf-segmented-item:hover {
+    color: var(--jf-fg);
+  }
+
+  .jf-segmented-item-active {
+    background-color: var(--jf-surface);
+    color: var(--jf-fg);
+    font-weight: 600;
+    box-shadow: var(--jf-shadow-segment);
+  }
+
+  /* Primary System Blue button */
+  .jf-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 9px;
+    background-color: var(--jf-accent);
+    color: var(--jf-accent-fg);
+    font-weight: 600;
+    transition:
+      background-color 120ms ease,
+      opacity 120ms ease;
+  }
+
+  .jf-btn-primary:hover:not(:disabled) {
+    background-color: var(--jf-accent-hover);
+  }
+
+  .jf-btn-primary:disabled {
+    opacity: 0.45;
+  }
+
+  /* Subtle macOS secondary button */
+  .jf-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.375rem;
+    border-radius: 9px;
+    background-color: var(--jf-surface);
+    color: var(--jf-fg);
+    box-shadow: 0 0 0 1px var(--jf-separator);
+    font-weight: 500;
+    transition:
+      background-color 120ms ease,
+      opacity 120ms ease;
+  }
+
+  .jf-btn-secondary:hover:not(:disabled) {
+    background-color: var(--jf-surface-subtle);
+  }
+
+  .jf-btn-secondary:disabled {
+    opacity: 0.45;
+  }
+
+  /* Compact icon-only header control */
+  .jf-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    width: 30px;
+    border-radius: 8px;
+    color: var(--jf-fg-muted);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .jf-icon-btn:hover {
+    background-color: var(--jf-surface-subtle);
+    color: var(--jf-fg);
+  }
+
+  /* Q1: Soft-Filled Recessed macOS Input + Crisp System Blue Focus Halo */
+  .jf-input {
+    width: 100%;
+    min-width: 0;
+    border-radius: 10px;
+    border: 1px solid var(--jf-separator);
+    background-color: var(--jf-input-bg);
+    color: var(--jf-fg);
+    padding: 0.5625rem 0.75rem;
+    font-size: var(--text-sm);
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .jf-input:hover:not(:focus):not(:disabled) {
+    border-color: var(--jf-border-strong);
+  }
+
+  .jf-input:focus {
+    outline: none;
+    background-color: var(--jf-input-bg-focus);
+    border-color: var(--jf-accent);
+    box-shadow: 0 0 0 3px var(--jf-accent-ring);
+  }
+
+  /* Auto-growing Token / Capsule container (mirrors .jf-input focus halo) */
+  .jf-token-box {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 42px;
+    width: 100%;
+    border-radius: 10px;
+    border: 1px solid var(--jf-separator);
+    background-color: var(--jf-input-bg);
+    padding: 0.375rem 0.5625rem;
+    transition:
+      background-color 140ms ease,
+      border-color 140ms ease,
+      box-shadow 140ms ease;
+  }
+
+  .jf-token-box:hover {
+    border-color: var(--jf-border-strong);
+  }
+
+  .jf-token-box:focus-within {
+    background-color: var(--jf-input-bg-focus);
+    border-color: var(--jf-accent);
+    box-shadow: 0 0 0 3px var(--jf-accent-ring);
+  }
+
+  /* Individual Removable Capsule */
+  .jf-capsule {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    max-width: 100%;
+    border-radius: 9999px;
+    background-color: var(--jf-surface);
+    color: var(--jf-fg);
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.06),
+      0 0 0 1px var(--jf-separator);
+    padding: 0.1875rem 0.5rem 0.1875rem 0.625rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    line-height: 1.35;
+  }
+
+  /* Native-feel accent range slider */
+  .jf-range {
+    accent-color: var(--jf-accent);
+    cursor: pointer;
+  }
+
+  /* Sticky translucent macOS footer action bar */
+  .jf-sticky-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    background-color: color-mix(in srgb, var(--jf-canvas) 90%, transparent);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--jf-separator);
+  }
+}

@@ -1,0 +1,30 @@
+# Dependencies
+node_modules/
+
+# WXT & Build Outputs
+.wxt/
+.output/
+dist/
+
+# Test & Coverage Artifacts
+coverage/
+playwright-report/
+test-results/
+
+# Local Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Sensitive User Data (Never Commit)
+*.vault.json
+jobfit-backup-*.json
+jobfit-applications-*.csv
+*.resume.pdf
+*.resume.docx
+local-vault/
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+*.log
