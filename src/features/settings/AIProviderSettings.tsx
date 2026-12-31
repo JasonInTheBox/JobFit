@@ -14,6 +14,7 @@ import {
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
   getAIConfig,
+  getNormalizedEndpointOrigin,
   getRequiredEndpointOriginPattern,
   hasEndpointHostPermission,
   isRemoteDirectCloudConfig,
@@ -86,6 +87,9 @@ const PROVIDER_OPTIONS: Array<{
 export function AIProviderSettings() {
   const mountedRef = useRef(true);
   const auxGenRef = useRef(0);
+  const lastPermOriginRef = useRef<string | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const [config, setConfig] = useState<AIProviderConfig>(DEFAULT_AI_CONFIG);
   const [loading, setLoading] = useState(true);
   const [hasCred, setHasCred] = useState(false);
@@ -107,19 +111,70 @@ export function AIProviderSettings() {
   const refreshAuxStatus = useCallback(async (cfg: AIProviderConfig) => {
     const gen = ++auxGenRef.current;
     const providerId = cfg.providerId;
+    const boundOrigin =
+      providerId === 'openai_compatible'
+        ? (getNormalizedEndpointOrigin(cfg) ?? undefined)
+        : undefined;
+    const pattern = getRequiredEndpointOriginPattern(cfg);
     const [credExists, permGranted] = await Promise.all([
       providerId === 'local_companion' ||
       providerId === 'gemini_direct' ||
       providerId === 'openai_direct' ||
       providerId === 'openai_compatible'
-        ? checkHasAICredential(providerId)
+        ? checkHasAICredential(providerId, boundOrigin)
         : Promise.resolve(false),
       hasEndpointHostPermission(cfg),
     ]);
     if (!mountedRef.current || auxGenRef.current !== gen) return;
+    lastPermOriginRef.current = pattern;
     setHasCred(credExists);
     setHasPermission(permGranted);
   }, []);
+
+  // Accessible modal focus management, Escape dismissal, and Tab focus trapping (L2)
+  useEffect(() => {
+    if (!pendingConsentAction) {
+      if (prevFocusRef.current) {
+        prevFocusRef.current.focus();
+        prevFocusRef.current = null;
+      }
+      return;
+    }
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
+    const dialog = modalRef.current;
+    const focusables = dialog?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    focusables?.[0]?.focus();
+
+    const handleKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        setPendingConsentAction(null);
+        return;
+      }
+      if (ev.key === 'Tab' && dialog) {
+        const items = Array.from(
+          dialog.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          ),
+        );
+        if (items.length === 0) return;
+        const first = items[0]!;
+        const last = items[items.length - 1]!;
+        if (ev.shiftKey && document.activeElement === first) {
+          ev.preventDefault();
+          last.focus();
+        } else if (!ev.shiftKey && document.activeElement === last) {
+          ev.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [pendingConsentAction]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -161,6 +216,9 @@ export function AIProviderSettings() {
       ...config,
       providerId: nextId,
       enabled: nextId !== 'disabled',
+      // Reset direct-browser consent whenever switching to a different provider (H2).
+      directBrowserRiskAcknowledged:
+        nextId === config.providerId ? config.directBrowserRiskAcknowledged : false,
       autoEnhanceJobFit: nextId === 'disabled' ? false : config.autoEnhanceJobFit,
       autoClassifyAutofillFields: nextId === 'disabled' ? false : config.autoClassifyAutofillFields,
       model: meta?.defaultModel ?? config.model,
@@ -179,15 +237,22 @@ export function AIProviderSettings() {
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
-    const res = await saveAIConfig(config);
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setConfig(res.data);
-      setStatusMessage('AI provider settings saved.');
-      await refreshAuxStatus(res.data);
-    } else {
-      setErrorMessage(res.error);
+    try {
+      const res = await saveAIConfig(config);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setConfig(res.data);
+        setStatusMessage('AI provider settings saved.');
+        await refreshAuxStatus(res.data);
+      } else {
+        setErrorMessage(res.error);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to save AI settings.');
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -204,25 +269,37 @@ export function AIProviderSettings() {
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
-    if (overrideConfig) {
-      const cfgRes = await saveAIConfig(overrideConfig);
-      if (!mountedRef.current) return;
-      if (!cfgRes.ok) {
-        setBusy(false);
-        setErrorMessage(cfgRes.error);
-        return;
+    try {
+      if (overrideConfig) {
+        const cfgRes = await saveAIConfig(overrideConfig);
+        if (!mountedRef.current) return;
+        if (!cfgRes.ok) {
+          setErrorMessage(cfgRes.error);
+          return;
+        }
+        setConfig(cfgRes.data);
       }
-      setConfig(cfgRes.data);
-    }
-    const res = await saveAICredential(targetCfg.providerId, secretInput);
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setSecretInput('');
-      setHasCred(true);
-      setStatusMessage('Credential encrypted and stored in your local vault.');
-    } else {
-      setErrorMessage(res.error);
+      const boundOrigin =
+        targetCfg.providerId === 'openai_compatible'
+          ? (getNormalizedEndpointOrigin(targetCfg) ?? undefined)
+          : undefined;
+      const res = await saveAICredential(targetCfg.providerId, secretInput, boundOrigin);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setSecretInput('');
+        setHasCred(true);
+        setStatusMessage('Credential encrypted and stored in your local vault.');
+      } else {
+        setErrorMessage(res.error);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMessage(
+          err instanceof Error ? err.message : 'Failed to save encrypted credential.',
+        );
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -247,15 +324,22 @@ export function AIProviderSettings() {
     setBusy(true);
     setStatusMessage(null);
     setErrorMessage(null);
-    const res = await clearAICredential(config.providerId);
-    if (!mountedRef.current) return;
-    setBusy(false);
-    if (res.ok) {
-      setHasCred(false);
-      setTestResult(null);
-      setStatusMessage('Stored credential removed from vault.');
-    } else {
-      setErrorMessage(res.error);
+    try {
+      const res = await clearAICredential(config.providerId);
+      if (!mountedRef.current) return;
+      if (res.ok) {
+        setHasCred(false);
+        setTestResult(null);
+        setStatusMessage('Stored credential removed from vault.');
+      } else {
+        setErrorMessage(res.error);
+      }
+    } catch (err) {
+      if (mountedRef.current) {
+        setErrorMessage(err instanceof Error ? err.message : 'Failed to remove credential.');
+      }
+    } finally {
+      if (mountedRef.current) setBusy(false);
     }
   };
 
@@ -264,6 +348,7 @@ export function AIProviderSettings() {
     try {
       const granted = await requestEndpointHostPermission(config);
       if (!mountedRef.current) return;
+      lastPermOriginRef.current = getRequiredEndpointOriginPattern(config);
       setHasPermission(granted);
       if (granted) setStatusMessage('Endpoint host permission granted.');
       else setErrorMessage('Endpoint host permission was declined.');
@@ -281,9 +366,12 @@ export function AIProviderSettings() {
     setTestResult(null);
 
     try {
-      if (getRequiredEndpointOriginPattern(targetCfg) && !hasPermission) {
+      const targetPattern = getRequiredEndpointOriginPattern(targetCfg);
+      const permissionMayBeStale = targetPattern !== lastPermOriginRef.current;
+      if (targetPattern && (!hasPermission || permissionMayBeStale)) {
         const granted = await requestEndpointHostPermission(targetCfg);
         if (!mountedRef.current) return;
+        lastPermOriginRef.current = targetPattern;
         setHasPermission(granted);
         if (!granted) {
           setErrorMessage(
@@ -300,7 +388,11 @@ export function AIProviderSettings() {
           targetCfg.providerId === 'openai_direct' ||
           targetCfg.providerId === 'openai_compatible')
       ) {
-        const credSaved = await saveAICredential(targetCfg.providerId, secretInput);
+        const boundOrigin =
+          targetCfg.providerId === 'openai_compatible'
+            ? (getNormalizedEndpointOrigin(targetCfg) ?? undefined)
+            : undefined;
+        const credSaved = await saveAICredential(targetCfg.providerId, secretInput, boundOrigin);
         if (!mountedRef.current) return;
         if (!credSaved.ok) {
           setErrorMessage(credSaved.error);
@@ -320,8 +412,24 @@ export function AIProviderSettings() {
 
       const res = await testAIConnection();
       if (!mountedRef.current) return;
-      if (res.ok) setTestResult(res.data);
-      else setErrorMessage(res.error);
+      if (res.ok) {
+        setTestResult(res.data);
+        // When Local Companion reports a different upstream default model (e.g. Anthropic Claude),
+        // sync the saved model so subsequent analysis/draft calls match the configured upstream (M9).
+        if (
+          saved.data.providerId === 'local_companion' &&
+          res.data.state === 'available' &&
+          res.data.model &&
+          res.data.model !== saved.data.model
+        ) {
+          const synced = await saveAIConfig({ ...saved.data, model: res.data.model });
+          if (mountedRef.current && synced.ok) {
+            setConfig(synced.data);
+          }
+        }
+      } else {
+        setErrorMessage(res.error);
+      }
     } catch (err) {
       if (!mountedRef.current) return;
       setErrorMessage(err instanceof Error ? err.message : 'Failed to test AI connection.');
@@ -499,7 +607,19 @@ export function AIProviderSettings() {
                   <input
                     value={config.endpointUrl ?? ''}
                     onChange={(e) => {
-                      const next = { ...config, endpointUrl: e.target.value };
+                      const prevOrigin = getNormalizedEndpointOrigin(config);
+                      const candidate = { ...config, endpointUrl: e.target.value };
+                      const nextOrigin = getNormalizedEndpointOrigin(candidate);
+                      // Require fresh consent whenever changing to a different remote origin (H2).
+                      const originChanged = Boolean(
+                        nextOrigin && prevOrigin && nextOrigin !== prevOrigin,
+                      );
+                      const next: AIProviderConfig = {
+                        ...candidate,
+                        directBrowserRiskAcknowledged: originChanged
+                          ? false
+                          : config.directBrowserRiskAcknowledged,
+                      };
                       setConfig(next);
                       setHasPermission(!getRequiredEndpointOriginPattern(next));
                       void refreshAuxStatus(next);
@@ -738,6 +858,7 @@ export function AIProviderSettings() {
           }}
         >
           <div
+            ref={modalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="ai-security-modal-title"

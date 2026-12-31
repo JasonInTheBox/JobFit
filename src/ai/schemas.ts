@@ -17,29 +17,85 @@ export function isLoopbackHostname(hostname: string): boolean {
   return lower === '127.0.0.1' || lower === 'localhost';
 }
 
+function isPrivateIpv4Octets(a: number, b: number, c: number, d: number): boolean {
+  if ([a, b, c, d].some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return true;
+  }
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 192 && b === 0 && c === 0) return true;
+  if (a === 198 && (b === 18 || b === 19)) return true;
+  return false;
+}
+
 export function isPrivateOrInternalHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const norm = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.+$/, '');
+  if (!norm) return true;
+
   if (
-    lower === 'localhost' ||
-    lower === '::1' ||
-    lower === '0.0.0.0' ||
-    lower.endsWith('.local') ||
-    lower.endsWith('.internal')
+    norm === 'localhost' ||
+    norm.endsWith('.localhost') ||
+    norm === '::' ||
+    norm === '::1' ||
+    norm === '0.0.0.0' ||
+    norm.endsWith('.local') ||
+    norm.endsWith('.internal')
   ) {
     return true;
   }
-  // IPv6 ULA (fc00::/7) or link-local (fe80::/10)
-  if (lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:')) {
+
+  // Single-label intranet hostnames (e.g., `metadata`, `intranet`) have no dot or colon.
+  if (!norm.includes('.') && !norm.includes(':')) {
     return true;
   }
-  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
+
+  // IPv6 private/reserved/loopback/mapped ranges (strictly gated on `:` so public domains like `fdapi.com` pass).
+  if (norm.includes(':')) {
+    if (
+      /^f[cd][0-9a-f]{2}:/.test(norm) || // ULA fc00::/7
+      /^fe[89ab][0-9a-f]:/.test(norm) || // Link-local fe80::/10
+      /^ff[0-9a-f]{2}:/.test(norm) || // Multicast ff00::/8
+      norm.startsWith('64:ff9b:') || // NAT64 well-known prefix
+      /^0*:0*:0*:0*:0*:0*:0*:[01]$/.test(norm)
+    ) {
+      return true;
+    }
+
+    // IPv4-mapped IPv6 canonical hex form: `::ffff:7f00:1` or `0:0:0:0:0:ffff:7f00:1`
+    const mappedHex = /^(?:0*:)*::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(norm);
+    if (mappedHex) {
+      const hi = parseInt(mappedHex[1]!, 16);
+      const lo = parseInt(mappedHex[2]!, 16);
+      return isPrivateIpv4Octets((hi >> 8) & 0xff, hi & 0xff, (lo >> 8) & 0xff, lo & 0xff);
+    }
+
+    // IPv4-mapped IPv6 dotted-quad form: `::ffff:127.0.0.1`
+    const mappedQuad = /^::ffff:(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(norm);
+    if (mappedQuad) {
+      return isPrivateIpv4Octets(
+        Number(mappedQuad[1]),
+        Number(mappedQuad[2]),
+        Number(mappedQuad[3]),
+        Number(mappedQuad[4]),
+      );
+    }
+    return false;
+  }
+
+  const ipv4Match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(norm);
   if (ipv4Match) {
-    const [a, b] = [Number(ipv4Match[1]), Number(ipv4Match[2])];
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
+    return isPrivateIpv4Octets(
+      Number(ipv4Match[1]),
+      Number(ipv4Match[2]),
+      Number(ipv4Match[3]),
+      Number(ipv4Match[4]),
+    );
   }
   return false;
 }

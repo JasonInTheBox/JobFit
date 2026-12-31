@@ -65,6 +65,7 @@ export function getEffectiveEndpointUrl(config: AIProviderConfig): string | null
           : DEFAULT_COMPANION_ENDPOINT);
       try {
         const parsed = new URL(candidate);
+        if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
         if (parsed.protocol !== 'http:' || !isLoopbackHostname(parsed.hostname)) return null;
         return candidate;
       } catch {
@@ -75,6 +76,7 @@ export function getEffectiveEndpointUrl(config: AIProviderConfig): string | null
       const candidate = custom ?? DEFAULT_OPENAI_COMPATIBLE_BASE_URL;
       try {
         const parsed = new URL(candidate);
+        if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
         if (parsed.protocol === 'http:' && isLoopbackHostname(parsed.hostname)) {
           return candidate;
         }
@@ -93,6 +95,7 @@ export function getEffectiveEndpointUrl(config: AIProviderConfig): string | null
         (config.providerId === 'gemini_direct' ? DEFAULT_GEMINI_BASE_URL : DEFAULT_OPENAI_BASE_URL);
       try {
         const parsed = new URL(candidate);
+        if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
         if (parsed.protocol !== 'https:' || isPrivateOrInternalHost(parsed.hostname)) {
           return null;
         }
@@ -101,6 +104,21 @@ export function getEffectiveEndpointUrl(config: AIProviderConfig): string | null
         return null;
       }
     }
+  }
+}
+
+/**
+ * Returns the normalized origin (`scheme://host[:port]`) for the active AI
+ * endpoint, used to bind stored custom-endpoint credentials to a single origin.
+ */
+export function getNormalizedEndpointOrigin(config: AIProviderConfig): string | null {
+  const url = getEffectiveEndpointUrl(config);
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return `${parsed.protocol}//${parsed.host}`.toLowerCase();
+  } catch {
+    return null;
   }
 }
 

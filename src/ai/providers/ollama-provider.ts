@@ -49,7 +49,11 @@ const OllamaChatResponseSchema = z.object({
 });
 
 function requireOllamaConfig(ctx: AIProviderRuntimeContext): { baseUrl: string; model: string } {
-  const baseUrl = assertSafeLoopbackCompanionUrl(ctx.config.endpointUrl, DEFAULT_OLLAMA_BASE_URL);
+  const baseUrl = assertSafeLoopbackCompanionUrl(
+    ctx.config.endpointUrl,
+    DEFAULT_OLLAMA_BASE_URL,
+    'Ollama',
+  );
   const model = assertSafeModelId(ctx.config.model);
   return { baseUrl, model };
 }

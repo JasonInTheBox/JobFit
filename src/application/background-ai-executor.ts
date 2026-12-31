@@ -1,5 +1,6 @@
 import { AIProviderError } from '../ai/providers/http-utils';
 import {
+  getNormalizedEndpointOrigin,
   getRequiredEndpointOriginPattern,
   isRemoteDirectCloudConfig,
   resolveAIProvider,
@@ -117,8 +118,12 @@ async function prepareExecutionContext(
 
   let credential: string | null = null;
   if (provider.capabilities.requiresCredential) {
+    const expectedOrigin =
+      config.providerId === 'openai_compatible'
+        ? (getNormalizedEndpointOrigin(config) ?? undefined)
+        : undefined;
     try {
-      credential = await loadProviderCredential(config.providerId);
+      credential = await loadProviderCredential(config.providerId, expectedOrigin);
     } catch (err) {
       // Loopback OpenAI-compatible servers (e.g. LM Studio / vLLM) do not require a key.
       const isOptionalLoopbackKey =

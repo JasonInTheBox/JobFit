@@ -123,7 +123,7 @@ export const localCompanionProvider: AIProvider = {
         body: JSON.stringify({
           model: ctx.config.model,
           temperature: ctx.config.temperature,
-          maxOutputTokens: ctx.config.maxOutputTokens,
+          maxOutputTokens: Math.min(8192, Math.max(ctx.config.maxOutputTokens, 4096)),
           requirements: input.requirements,
           evidence: input.evidence,
         }),

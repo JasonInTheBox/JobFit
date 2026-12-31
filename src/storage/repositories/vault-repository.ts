@@ -55,6 +55,7 @@ const PREFIX_CREDENTIAL = 'cred:';
 
 const StoredCredentialRecordSchema = z.object({
   secret: z.string().min(1),
+  boundOrigin: z.string().optional(),
   updatedAt: z.iso.datetime(),
 });
 
@@ -318,6 +319,30 @@ export async function saveTrackedApplication(application: TrackedApplication): P
   await notifyVaultDataChanged('tracked_applications');
 }
 
+/**
+ * Atomically validates, encrypts, and stores a batch of tracked applications
+ * in a single IndexedDB transaction with a single change notification.
+ */
+export async function saveTrackedApplicationsBatch(
+  applications: readonly TrackedApplication[],
+): Promise<void> {
+  if (applications.length === 0) return;
+  const validated = applications.map((app) => TrackedApplicationSchema.parse(app));
+  const dek = await requireDek();
+  const batch: Array<{ key: string; value: EncryptedEnvelope }> = [];
+  for (const app of validated) {
+    const recordId = `${PREFIX_TRACKED_APP}${app.id}`;
+    const envelope = await encryptJsonRecord(
+      dek,
+      { storeName: STORE_VAULT_RECORDS, recordId },
+      app,
+    );
+    batch.push({ key: recordId, value: envelope });
+  }
+  await idbPutBatch(STORE_VAULT_RECORDS, batch);
+  await notifyVaultDataChanged('tracked_applications');
+}
+
 export async function listTrackedApplications(): Promise<TrackedApplication[]> {
   const dek = await requireDek();
   const entries = await idbGetAllEntries(STORE_VAULT_RECORDS);
@@ -350,22 +375,30 @@ export async function deleteTrackedApplication(applicationId: string): Promise<v
  * Security invariant: `STORE_CREDENTIALS` is intentionally excluded from both
  * encrypted and plaintext user exports.
  */
-export async function saveProviderCredential(providerId: string, secret: string): Promise<void> {
+export async function saveProviderCredential(
+  providerId: string,
+  secret: string,
+  boundOrigin?: string,
+): Promise<void> {
   const trimmed = secret.trim();
   if (!trimmed) {
     throw new Error('Credential value cannot be empty.');
   }
   const dek = await requireDek();
   const recordId = `${PREFIX_CREDENTIAL}${providerId}`;
+  const normalizedOrigin = boundOrigin?.trim().toLowerCase() || undefined;
   const envelope = await encryptJsonRecord(
     dek,
     { storeName: STORE_CREDENTIALS, recordId },
-    { secret: trimmed, updatedAt: new Date().toISOString() },
+    { secret: trimmed, boundOrigin: normalizedOrigin, updatedAt: new Date().toISOString() },
   );
   await idbPut(STORE_CREDENTIALS, recordId, envelope);
 }
 
-export async function loadProviderCredential(providerId: string): Promise<string | null> {
+export async function loadProviderCredential(
+  providerId: string,
+  expectedOrigin?: string,
+): Promise<string | null> {
   const dek = await requireDek();
   const recordId = `${PREFIX_CREDENTIAL}${providerId}`;
   const raw = await idbGet(STORE_CREDENTIALS, recordId);
@@ -376,10 +409,28 @@ export async function loadProviderCredential(providerId: string): Promise<string
     raw,
     StoredCredentialRecordSchema,
   );
+  if (expectedOrigin) {
+    const normExpected = expectedOrigin.trim().toLowerCase();
+    // Security invariant: never leak a credential bound to another origin
+    // (or an unbound legacy credential over plaintext http:// loopback).
+    if (parsed.boundOrigin && parsed.boundOrigin !== normExpected) {
+      return null;
+    }
+    if (!parsed.boundOrigin && normExpected.startsWith('http://')) {
+      return null;
+    }
+  }
   return parsed.secret;
 }
 
-export async function hasProviderCredential(providerId: string): Promise<boolean> {
+export async function hasProviderCredential(
+  providerId: string,
+  expectedOrigin?: string,
+): Promise<boolean> {
+  if (expectedOrigin) {
+    const secret = await loadProviderCredential(providerId, expectedOrigin);
+    return secret !== null;
+  }
   await requireDek();
   const recordId = `${PREFIX_CREDENTIAL}${providerId}`;
   const raw = await idbGet(STORE_CREDENTIALS, recordId);

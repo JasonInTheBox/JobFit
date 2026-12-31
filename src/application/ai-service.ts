@@ -7,6 +7,7 @@ import { DEFAULT_OLLAMA_BASE_URL } from '../ai/providers/ollama-provider';
 import { DEFAULT_OPENAI_COMPATIBLE_BASE_URL } from '../ai/providers/openai-compatible-provider';
 import { DEFAULT_OPENAI_BASE_URL } from '../ai/providers/openai-provider';
 import {
+  getNormalizedEndpointOrigin,
   getRequiredEndpointOriginPattern,
   isRemoteDirectCloudConfig,
   resolveAIProvider,
@@ -86,6 +87,7 @@ export {
   DEFAULT_OLLAMA_BASE_URL,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_OPENAI_COMPATIBLE_BASE_URL,
+  getNormalizedEndpointOrigin,
   getRequiredEndpointOriginPattern,
   isRemoteDirectCloudConfig,
 };
@@ -153,9 +155,10 @@ export async function saveAIConfig(
 export async function saveAICredential(
   providerId: Exclude<AIProviderId, 'disabled' | 'chrome_builtin'>,
   secret: string,
+  boundOrigin?: string,
 ): Promise<ServiceResult<{ saved: true }>> {
   try {
-    await saveProviderCredential(providerId, secret);
+    await saveProviderCredential(providerId, secret, boundOrigin);
     return { ok: true, data: { saved: true } };
   } catch (err) {
     return {
@@ -181,9 +184,10 @@ export async function clearAICredential(
 
 export async function checkHasAICredential(
   providerId: Exclude<AIProviderId, 'disabled' | 'chrome_builtin'>,
+  expectedOrigin?: string,
 ): Promise<boolean> {
   try {
-    return await hasProviderCredential(providerId);
+    return await hasProviderCredential(providerId, expectedOrigin);
   } catch {
     return false;
   }
@@ -935,13 +939,24 @@ export async function draftGroundedApplicationAnswer(params: {
 
     const seenIds = new Set<string>();
     const combinedEvidence: EvidencePromptItem[] = [];
-    for (const item of [
-      ...masterBundle.promptItems,
-      ...(resumeBundle ? resumeBundle.promptItems : []),
-    ]) {
-      if (seenIds.has(item.id)) continue;
-      seenIds.add(item.id);
-      combinedEvidence.push(item);
+    // Interleave active resume & Master Profile evidence and enforce a strict
+    // serialized byte budget so downstream gateways never truncate active resume items.
+    const resumeItems = resumeBundle ? resumeBundle.promptItems : [];
+    const masterItems = masterBundle.promptItems;
+    const maxPairs = Math.max(resumeItems.length, masterItems.length);
+    let approxSerializedChars = 2;
+    const MAX_EVIDENCE_BUDGET_CHARS = 52_000;
+
+    for (let i = 0; i < maxPairs; i += 1) {
+      const pair = [resumeItems[i], masterItems[i]];
+      for (const item of pair) {
+        if (!item || seenIds.has(item.id)) continue;
+        const itemCost = JSON.stringify(item).length + 2;
+        if (approxSerializedChars + itemCost > MAX_EVIDENCE_BUDGET_CHARS) continue;
+        seenIds.add(item.id);
+        combinedEvidence.push(item);
+        approxSerializedChars += itemCost;
+      }
     }
 
     const payload = {

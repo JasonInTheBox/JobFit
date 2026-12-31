@@ -5,7 +5,11 @@ import { localCompanionProvider } from '../../src/ai/providers/local-companion-p
 import { ollamaLocalProvider } from '../../src/ai/providers/ollama-provider';
 import { openAICompatibleProvider } from '../../src/ai/providers/openai-compatible-provider';
 import { openaiDirectProvider } from '../../src/ai/providers/openai-provider';
-import { DEFAULT_AI_CONFIG, type AIProviderConfig } from '../../src/ai/schemas';
+import {
+  DEFAULT_AI_CONFIG,
+  isPrivateOrInternalHost,
+  type AIProviderConfig,
+} from '../../src/ai/schemas';
 
 const baseConfig: AIProviderConfig = {
   ...DEFAULT_AI_CONFIG,
@@ -509,5 +513,63 @@ describe('AI provider adapters (mocked)', () => {
       credential: 'sk-test',
     });
     expect(badHttp.state).toBe('unavailable');
+
+    // Non-/v1 paths (e.g. /v1beta/openai) are preserved without appending /v1
+    await openAICompatibleProvider.draftAnswer(
+      {
+        question: 'Why?',
+        jobSummary: 'Role',
+        evidence: [{ id: 'ev1', section: 's', excerpt: 'x' }],
+      },
+      {
+        config: {
+          ...baseConfig,
+          providerId: 'openai_compatible',
+          model: 'gemini-2.5-flash',
+          endpointUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+          directBrowserRiskAcknowledged: true,
+        },
+        credential: 'sk-test',
+      },
+    );
+    const [nonV1Url] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(nonV1Url).toBe(
+      'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    );
+
+    // Network failure reports unavailable (not not_configured)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    const offline = await openAICompatibleProvider.checkAvailability({
+      config: {
+        ...baseConfig,
+        providerId: 'openai_compatible',
+        model: 'local-llama',
+        endpointUrl: 'http://127.0.0.1:1234/v1',
+      },
+      credential: null,
+    });
+    expect(offline.state).toBe('unavailable');
+  });
+
+  it('isPrivateOrInternalHost blocks IPv4-mapped IPv6, loopback subdomains, and intranet names while allowing public fd*/fc* domains', () => {
+    expect(isPrivateOrInternalHost('[::ffff:7f00:1]')).toBe(true);
+    expect(isPrivateOrInternalHost('[::ffff:a9fe:a9fe]')).toBe(true);
+    expect(isPrivateOrInternalHost('[::ffff:127.0.0.1]')).toBe(true);
+    expect(isPrivateOrInternalHost('[::]')).toBe(true);
+    expect(isPrivateOrInternalHost('[fe9f::1]')).toBe(true);
+    expect(isPrivateOrInternalHost('api.localhost')).toBe(true);
+    expect(isPrivateOrInternalHost('localhost.')).toBe(true);
+    expect(isPrivateOrInternalHost('metadata')).toBe(true);
+    expect(isPrivateOrInternalHost('198.18.0.1')).toBe(true);
+
+    // Public domains starting with fd/fc must NOT be falsely flagged as IPv6 ULA
+    expect(isPrivateOrInternalHost('fdapi.com')).toBe(false);
+    expect(isPrivateOrInternalHost('fc-gateway.example.com')).toBe(false);
+    expect(isPrivateOrInternalHost('openrouter.ai')).toBe(false);
   });
 });

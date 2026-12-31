@@ -82,11 +82,17 @@ export function assertSafeOpenAICompatibleBaseUrl(rawUrl: string | undefined): {
 }
 
 function buildV1Url(baseUrl: string, suffix: string): string {
-  // Support users entering either ".../v1" or bare origin "https://host" without doubling "/v1/v1".
-  if (/\/v1$/i.test(baseUrl)) {
-    return `${baseUrl}${suffix}`;
+  // Append `/v1` only when the user entered a bare origin (empty/root path).
+  // Preserves explicit paths like `/v1`, `/v1beta/openai`, or `/api/v2` without mangling them.
+  try {
+    const parsed = new URL(baseUrl);
+    if (!parsed.pathname || parsed.pathname === '/') {
+      return `${baseUrl}/v1${suffix}`;
+    }
+  } catch {
+    // Fallback below
   }
-  return `${baseUrl}/v1${suffix}`;
+  return `${baseUrl}${suffix}`;
 }
 
 function requireCompatibleConfig(ctx: AIProviderRuntimeContext): {
@@ -181,8 +187,23 @@ export const openAICompatibleProvider: AIProvider = {
   },
 
   async checkAvailability(ctx: AIProviderRuntimeContext): Promise<AIAvailabilityResult> {
+    let configResolved: ReturnType<typeof requireCompatibleConfig>;
     try {
-      const { baseUrl, isLoopback, apiKey, model } = requireCompatibleConfig(ctx);
+      configResolved = requireCompatibleConfig(ctx);
+    } catch (err) {
+      return {
+        providerId: 'openai_compatible',
+        state:
+          err instanceof AIProviderError && err.code === 'AI_UNAVAILABLE'
+            ? 'not_configured'
+            : 'unavailable',
+        model: ctx.config.model,
+        message: err instanceof Error ? err.message : 'Invalid OpenAI-compatible configuration.',
+      };
+    }
+
+    try {
+      const { baseUrl, isLoopback, apiKey, model } = configResolved;
       const headers: Record<string, string> = {};
       if (apiKey) {
         headers.Authorization = `Bearer ${apiKey}`;
@@ -201,18 +222,10 @@ export const openAICompatibleProvider: AIProvider = {
           : `Connected to custom OpenAI-compatible endpoint (${model}).`,
       };
     } catch (err) {
-      if (err instanceof AIProviderError && err.code === 'AI_UNAVAILABLE') {
-        return {
-          providerId: 'openai_compatible',
-          state: 'not_configured',
-          model: ctx.config.model,
-          message: err.message,
-        };
-      }
       return {
         providerId: 'openai_compatible',
         state: 'unavailable',
-        model: ctx.config.model,
+        model: configResolved.model,
         message:
           err instanceof Error ? err.message : 'Failed to connect to OpenAI-compatible endpoint.',
       };

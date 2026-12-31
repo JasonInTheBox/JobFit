@@ -22,7 +22,7 @@ export class AIProviderError extends Error {
 export function getOriginPermissionPattern(urlStr: string): string | null {
   try {
     const parsed = new URL(urlStr.trim());
-    if (parsed.username || parsed.password) return null;
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return null;
     if (parsed.protocol === 'https:') {
       if (isPrivateOrInternalHost(parsed.hostname)) return null;
       return `${parsed.protocol}//${parsed.host}/*`;
@@ -47,6 +47,9 @@ export function assertSafeHttpsBaseUrl(rawUrl: string | undefined, defaultUrl: s
   if (parsed.username || parsed.password) {
     throw new AIProviderError('AI endpoint URL must not include embedded credentials.');
   }
+  if (parsed.search || parsed.hash) {
+    throw new AIProviderError('AI endpoint URL must not include query strings or fragments.');
+  }
   if (parsed.protocol !== 'https:') {
     throw new AIProviderError('Direct cloud AI endpoints must use https://.');
   }
@@ -61,20 +64,24 @@ export function assertSafeHttpsBaseUrl(rawUrl: string | undefined, defaultUrl: s
 export function assertSafeLoopbackCompanionUrl(
   rawUrl: string | undefined,
   defaultUrl: string,
+  label = 'Local Companion',
 ): string {
   const candidate = rawUrl?.trim() ? rawUrl.trim() : defaultUrl;
   let parsed: URL;
   try {
     parsed = new URL(candidate);
   } catch {
-    throw new AIProviderError('Invalid Local Companion endpoint URL.');
+    throw new AIProviderError(`Invalid ${label} endpoint URL.`);
   }
   if (parsed.username || parsed.password) {
-    throw new AIProviderError('Local Companion URL must not include embedded credentials.');
+    throw new AIProviderError(`${label} URL must not include embedded credentials.`);
+  }
+  if (parsed.search || parsed.hash) {
+    throw new AIProviderError(`${label} URL must not include query strings or fragments.`);
   }
   if (parsed.protocol !== 'http:' || !isLoopbackHostname(parsed.hostname)) {
     throw new AIProviderError(
-      'Local Companion URL is restricted to http://127.0.0.1:<port> or http://localhost:<port>.',
+      `${label} URL is restricted to http://127.0.0.1:<port> or http://localhost:<port>.`,
     );
   }
   return `${parsed.protocol}//${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`;
