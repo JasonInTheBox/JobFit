@@ -4,7 +4,10 @@ import type { JobSnapshot } from '../../src/domain/job/schemas';
 import { createEmptyMasterProfile, type MasterProfile } from '../../src/domain/profile/schemas';
 import type { ResumeRecord } from '../../src/domain/resume/schemas';
 import { analyzeJobFit } from '../../src/domain/scoring/fit-scorer';
-import { buildGroundedTailoringPlan } from '../../src/domain/tailoring/tailoring-planner';
+import {
+  buildGroundedTailoringPlan,
+  buildOfflineCoverLetterOutline,
+} from '../../src/domain/tailoring/tailoring-planner';
 
 function makeMasterProfile(): MasterProfile {
   const base = createEmptyMasterProfile('2026-12-30T00:00:00.000Z');
@@ -307,5 +310,27 @@ describe('buildGroundedTailoringPlan', () => {
     ).toContain('Emphasize the transferable fundamentals');
     // Recycled AI narrative snippet capped at 2
     expect(ids.filter((id) => id.startsWith('ai_n'))).toHaveLength(2);
+  });
+
+  it('builds a 100% offline grounded cover letter outline using only verified highlights and honest motivation placeholders', () => {
+    const job = makeJob();
+    const report = analyzeJobFit({
+      job,
+      masterProfile: makeMasterProfile(),
+      activeResume: makeSparseResume(),
+      preferences: null,
+    });
+
+    const outline = buildOfflineCoverLetterOutline(report, job);
+    expect(outline.jobTitle).toBe('Full-Stack Software Engineer');
+    expect(outline.company).toBe('Acme Cloud');
+    expect(outline.verifiedHighlights.some((h) => /typescript/i.test(h.requirementText))).toBe(
+      true,
+    );
+    // Unverified gap Kubernetes MUST NOT appear in verified highlights
+    expect(outline.verifiedHighlights.some((h) => /kubernetes/i.test(h.requirementText))).toBe(
+      false,
+    );
+    expect(outline.outlineMarkdown).toContain('[Add 1–2 sentences on why Acme Cloud');
   });
 });

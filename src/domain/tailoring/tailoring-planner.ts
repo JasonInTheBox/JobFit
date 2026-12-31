@@ -338,3 +338,113 @@ export function buildGroundedTailoringPlan(
     checklistMarkdown: buildChecklistMarkdown(basePlan),
   };
 }
+
+export interface GroundedCoverLetterOutline {
+  jobTitle: string;
+  company: string;
+  verifiedHighlights: Array<{
+    requirementText: string;
+    evidenceExcerpt: string;
+    evidenceSection: string;
+  }>;
+  transferablePoints: string[];
+  outlineMarkdown: string;
+}
+
+/**
+ * Pure 100%-offline grounded cover letter / "Why This Role?" outline builder.
+ * Uses ONLY verified evidence from the candidate's active resume or Master Profile
+ * and inserts explicit `[Fill in ...]` placeholders for personal motivation so
+ * nothing is ever fabricated.
+ */
+export function buildOfflineCoverLetterOutline(
+  report: JobFitAnalysisReport,
+  job: JobSnapshot,
+): GroundedCoverLetterOutline {
+  const cleanInline = (s: string) => s.replace(/\s+/g, ' ').trim();
+  const jobTitle = cleanInline(job.title ?? '') || 'Target Role';
+  const company = cleanInline(job.company ?? '') || 'the company';
+  const evals = [...(report.resumeFit?.evaluations ?? report.candidateFit.evaluations)];
+  const reqById = new Map(job.requirements.map((r) => [r.id, r]));
+
+  // Sort by requirement priority so required qualifications always surface first within the 5-item cap.
+  evals.sort((a, b) => {
+    const pA = PRIORITY_RANK[reqById.get(a.requirementId)?.priority ?? 'unspecified'];
+    const pB = PRIORITY_RANK[reqById.get(b.requirementId)?.priority ?? 'unspecified'];
+    return pA - pB;
+  });
+
+  const verifiedHighlights: GroundedCoverLetterOutline['verifiedHighlights'] = [];
+  const transferablePoints: string[] = [];
+  const seenExcerpts = new Set<string>();
+
+  for (const ev of evals) {
+    if (ev.category === 'eligibility') continue;
+    const reqText = cleanInline(
+      reqById.get(ev.requirementId)?.normalizedDescription ?? ev.description,
+    );
+    if (SOFT_SKILL_OR_NON_ACTIONABLE_RE.test(reqText)) continue;
+
+    if (ev.status === 'fully_supported' && ev.supportingExcerpts.length > 0) {
+      const topSnippet = ev.supportingExcerpts[0]!;
+      const cleanExcerpt = cleanInline(topSnippet.excerpt);
+      const dedupeKey = `${reqText.toLowerCase()}|${cleanExcerpt.slice(0, 60).toLowerCase()}`;
+      if (!seenExcerpts.has(dedupeKey) && verifiedHighlights.length < 5) {
+        seenExcerpts.add(dedupeKey);
+        verifiedHighlights.push({
+          requirementText: reqText,
+          evidenceExcerpt: cleanExcerpt,
+          evidenceSection: topSnippet.section,
+        });
+      }
+    } else if (
+      ev.status === 'partially_supported' &&
+      isTransferableSiblingMatch(ev) &&
+      transferablePoints.length < 3
+    ) {
+      transferablePoints.push(`${reqText} — ${cleanInline(ev.explanation)}`);
+    }
+  }
+
+  const lines: string[] = [
+    `# Grounded Cover Letter Outline — ${jobTitle} at ${company}`,
+    '',
+    `## 1. Opening & Genuine Motivation`,
+    `- [Add 1–2 sentences on why ${company}'s product, team, or mission genuinely interests you]`,
+    '',
+    `## 2. Verified Qualifications to Highlight`,
+  ];
+
+  if (verifiedHighlights.length > 0) {
+    for (const h of verifiedHighlights) {
+      lines.push(
+        `- **${h.requirementText}:** Draw directly from [${h.evidenceSection}] "${h.evidenceExcerpt}"`,
+      );
+    }
+  } else {
+    lines.push(
+      '- [Add 2–3 verified projects or accomplishments from your resume that match this role]',
+    );
+  }
+
+  if (transferablePoints.length > 0) {
+    lines.push('', '## 3. Transferable Strengths (Frame Honestly)');
+    for (const tp of transferablePoints) {
+      lines.push(`- ${tp}`);
+    }
+  }
+
+  lines.push(
+    '',
+    '## Closing',
+    `- Reiterate enthusiasm for contributing to ${company} as a ${jobTitle} and thank the team for reviewing your application.`,
+  );
+
+  return {
+    jobTitle,
+    company,
+    verifiedHighlights,
+    transferablePoints,
+    outlineMarkdown: lines.join('\n').trim(),
+  };
+}
