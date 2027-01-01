@@ -142,9 +142,39 @@ export const SKILL_ALIAS_DICTIONARY: readonly SkillAliasEntry[] = [
   { canonicalKey: 'jenkins', displayName: 'Jenkins', aliases: ['jenkins'] },
   { canonicalKey: 'circleci', displayName: 'CircleCI', aliases: ['circleci', 'circle ci'] },
   {
+    canonicalKey: 'infrastructure_as_code',
+    displayName: 'Infrastructure as Code (IaC)',
+    aliases: ['infrastructure as code', 'iac'],
+  },
+  {
     canonicalKey: 'terraform',
     displayName: 'Terraform',
-    aliases: ['terraform', 'infrastructure as code'],
+    aliases: ['terraform'],
+  },
+  {
+    canonicalKey: 'aws_cdk',
+    displayName: 'AWS CDK',
+    aliases: ['aws cdk', 'cdk'],
+  },
+  {
+    canonicalKey: 'pulumi',
+    displayName: 'Pulumi',
+    aliases: ['pulumi'],
+  },
+  {
+    canonicalKey: 'cloudformation',
+    displayName: 'AWS CloudFormation',
+    aliases: ['cloudformation', 'aws cloudformation'],
+  },
+  {
+    canonicalKey: 'distributed_systems',
+    displayName: 'Distributed Systems',
+    aliases: ['distributed systems', 'distributed computing', 'distributed architecture'],
+  },
+  {
+    canonicalKey: 'system_design',
+    displayName: 'System Design',
+    aliases: ['system design', 'systems design'],
   },
   { canonicalKey: 'devops', displayName: 'DevOps', aliases: ['devops'] },
   {
@@ -565,11 +595,19 @@ export const CAPABILITY_IMPLICATION_RULES: readonly CapabilityImplicationRule[] 
     directSkills: ['docker', 'kubernetes'],
   },
   {
+    capabilityKey: 'infrastructure_as_code',
+    directSkills: ['terraform', 'aws_cdk', 'pulumi', 'cloudformation'],
+  },
+  {
     capabilityKey: 'devops',
     umbrellaSkills: [
       'docker',
       'kubernetes',
       'terraform',
+      'infrastructure_as_code',
+      'aws_cdk',
+      'pulumi',
+      'cloudformation',
       'github_actions',
       'gitlab_ci',
       'jenkins',
@@ -690,6 +728,11 @@ export const TRANSFERABLE_SKILL_FAMILIES: readonly TransferableSkillFamily[] = [
     id: 'ci_cd_platforms',
     label: 'CI/CD Platforms',
     skills: ['github_actions', 'gitlab_ci', 'jenkins', 'circleci'],
+  },
+  {
+    id: 'iac_tools',
+    label: 'Infrastructure as Code Tools',
+    skills: ['terraform', 'aws_cdk', 'pulumi', 'cloudformation'],
   },
   {
     id: 'relational_sql_engines',

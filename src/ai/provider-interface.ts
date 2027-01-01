@@ -7,14 +7,22 @@ import type {
   AIProviderConfig,
   AIProviderId,
   AIRequirementEvaluationResponse,
+  AIRequirementExtractionResponse,
 } from './schemas';
 
 export interface AIProviderCapabilities {
   runsLocallyOnDevice: boolean;
   requiresCredential: boolean;
+  supportsRequirementExtraction?: boolean;
   supportsRequirementEvaluation: boolean;
   supportsFieldClassification: boolean;
   supportsAnswerDrafting: boolean;
+}
+
+export interface AIExtractRequirementsInput {
+  jobTitle?: string;
+  company?: string;
+  rawDescription: string;
 }
 
 export interface AIEvaluateRequirementsInput {
@@ -46,6 +54,10 @@ export interface AIProvider {
   readonly displayName: string;
   readonly capabilities: AIProviderCapabilities;
   checkAvailability(ctx: AIProviderRuntimeContext): Promise<AIAvailabilityResult>;
+  extractRequirements?(
+    input: AIExtractRequirementsInput,
+    ctx: AIProviderRuntimeContext,
+  ): Promise<AIRequirementExtractionResponse>;
   evaluateRequirements(
     input: AIEvaluateRequirementsInput,
     ctx: AIProviderRuntimeContext,

@@ -11,6 +11,8 @@ import type {
   JobSnapshot,
   RequirementCategory,
   RequirementPriority,
+  UnscoredContextKind,
+  UnscoredJobContextItem,
 } from './schemas';
 
 export interface SeniorityGuideItem {
@@ -90,13 +92,122 @@ const COMPENSATION_BOILERPLATE_RE =
 const HIRING_PIPELINE_RE = /(?:>|→|->)[^>\n]{2,60}(?:>|→|->)/;
 
 const OPEN_VOCAB_NON_TECHNICAL_RE =
-  /\b(ignore previous instructions|fast-paced|self-starter|self-motivated|team player|detail-oriented|passion for|excellent communication|strong communication|exceptional\s+(?:verbal\s+and\s+written\s+)?communication|verbal\s+and\s+written\s+communication|strong analytical thinking|problem-solving skills|highly curious|rapid learner|startup mindset|high satisfaction scores|demonstrate autonomy|within the first \d+ days)\b/i;
+  /\b(ignore previous instructions|fast-paced|self-starter|self-motivated|team player|detail-oriented|passion for|excellent communication|strong communication|exceptional\s+(?:verbal\s+and\s+written\s+)?communication|verbal\s+and\s+written\s+communication|spoken\s+and\s+written\s+communication|strong\s+ability\s+to\s+provide\s+and\s+receive\s+feedback|strong\s+analytical\s+thinking|problem-solving\s+skills|highly\s+curious|rapid\s+learner|learn\s+new\s+(?:skills|technologies)\s+quickly|learning\s+velocity|solution-?oriented(?:\s+mindset)?|comfort\s+with\s+ambiguity|thrive\s+in\s+ambiguity|fuzzy\s+problem|iteration\s+speed|tenacity\s+to\s+(?:develop|iterate|ship)|high\s+speed\s+of\s+execution|bias\s+for\s+action|autonomy\s+over\s+consensus|show\s+initiative|growth\s+mindset|startup\s+mindset|high\s+satisfaction\s+scores|demonstrate\s+autonomy|within\s+the\s+first\s+\d+\s+days|learning\s+curve|meaningful\s+ownership|talent-dense\s+team|pass\s+hard\s+problems\s+to\s+others|admit\s+defeat)\b/i;
+
+const TRAIT_LABEL_PREFIX_RE =
+  /^(?:learning\s+velocity|ownership|intensity|solution-?oriented(?:\s+mindset)?|comfort\s+with\s+ambiguity|ambiguity|iteration\s+speed|bias\s+for\s+action|growth\s+mindset|startup\s+mindset|communication|team\s+collaboration|collaboration|curiosity|adaptability|accountability|resilience|humility|empathy|grit|hustle|passion|autonomy|initiative|strong\s+engineering\s+fundamentals)\s*:/i;
+
+const ROUTINE_PRACTICE_RE =
+  /\b(perform\s+code\s+(?:and\s+architecture\s+)?reviews|code\s+(?:and\s+architecture\s+)?reviews|architecture\s+reviews\s+for\s+other|pull\s+request\s+reviews|pr\s+reviews|development\s+sprints|git\s+workflows?|agile\s+ceremonies|daily\s+stand-?ups?|establish(?:ing)?\s+(?:engineering\s+)?best\s+practices|provide\s+guidance\s+to\s+others|mentor(?:ing)?\s+(?:junior|other|team)\s+(?:engineers|members)|collaborat(?:e|ing)\s+closely\s+with\s+(?:the\s+|our\s+)?(?:research|product|design|engineering|sales|marketing|operations|cross-functional|internal)\s+teams?|work(?:ing)?\s+closely\s+with\s+(?:the\s+|our\s+)?(?:research|product|design|engineering|cross-functional)\s+teams?|relocation\s+or\s+transportation|we\s+will\s+support\s+your\s+relocation)\b|^location\s*:/i;
+
+const COMPANY_FUTURE_DUTY_RE =
+  /\b(we\s+maintain|our\s+public\s+[\w\s-]{0,30}librar(?:y|ies)|our\s+(?:internal|external)\s+(?:tools?|libraries|repos(?:itories)?|systems?)|ensure\s+our\s+[\w\s-]{0,30}meets?\s+(?:their|our|customer|client|business)\s+needs|across\s+the\s+organization|join\s+our\s+team|for\s+other\s+members\s+of\s+the\s+team|for\s+our\s+(?:platform|product|team)\s+to\s+ensure)\b/i;
 
 const PREFERRED_SECTION_RE =
-  /^(?:preferred qualifications|preferred|nice to have|bonus|bonus points|plus|desired qualifications|ideal candidate|certifications\s*\(preferred\))$/i;
+  /^(?:preferred(?:\s+(?:qualifications|skills|experience))?|nice\s+to\s+haves?|good\s+to\s+haves?|bonus(?:es|\s+points)?|plus(?:es)?|desired(?:\s+(?:qualifications|skills))?|what(?:'s|\s+is)\s+a\s+plus|would\s+be\s+great|helpful\s+to\s+have|ideal\s+candidate|certifications\s*\(preferred\))$/i;
+
+const TECHNICAL_SUBHEADING_RE =
+  /^(?:technical|technical\s+skills|hard\s+skills|core\s+technical|engineering|technologies|tools|tech\s+stack|stack|languages|infrastructure|frontend|backend)$/i;
+
+const SOFT_SIGNALS_SUBHEADING_RE =
+  /^(?:non-?technical(?:\s+(?:skills|qualifications))?|soft\s+skills|interpersonal(?:\s+skills)?|behavioral(?:\s+(?:traits|competencies))?|cultural(?:\s+(?:fit|values))?|traits\s+we\s+value|qualities\s+we\s+value|how\s+we\s+work)$/i;
 
 const RESPONSIBILITIES_SECTION_RE =
-  /^(?:responsibilities|what you'll do|key responsibilities|role overview|duties|in this role)$/i;
+  /^(?:responsibilities|what\s+you(?:'ll|\s+will)\s+do|key\s+responsibilities|role\s+overview|duties|in\s+this\s+role)$/i;
+
+const LOCATION_LOGISTICS_RE = /^location\s*:/i;
+
+export type SectionMode =
+  | 'neutral'
+  | 'metadata'
+  | 'ignored'
+  | 'required'
+  | 'preferred'
+  | 'responsibilities'
+  | 'soft_signals';
+
+/**
+ * Classifies unverifiable soft traits, mindsets, and cultural values across
+ * any industry (pure, deterministic, zero AI).
+ */
+export function isSoftTraitOrValueLine(cleanLine: string): boolean {
+  return TRAIT_LABEL_PREFIX_RE.test(cleanLine) || OPEN_VOCAB_NON_TECHNICAL_RE.test(cleanLine);
+}
+
+/**
+ * Classifies universal implied workplace practices (e.g., code reviews,
+ * sprints/Git workflows, establishing best practices, generic team
+ * collaboration) that are rarely listed verbatim on resumes.
+ */
+export function isRoutineWorkplacePracticeLine(cleanLine: string): boolean {
+  return ROUTINE_PRACTICE_RE.test(cleanLine);
+}
+
+/**
+ * Classifies employer-specific future duties inside Responsibilities sections
+ * that reference internal teams, repositories, or org-wide initiatives.
+ */
+export function isCompanySpecificFutureDutyLine(
+  cleanLine: string,
+  sectionMode: SectionMode,
+): boolean {
+  return sectionMode === 'responsibilities' && COMPANY_FUTURE_DUTY_RE.test(cleanLine);
+}
+
+/**
+ * Detects sensitive eligibility lines (work auth, sponsorship, clearance,
+ * ITAR/export control, minimum age, driver's license) so AI extraction can
+ * never smuggle them into scored categories.
+ */
+export function isEligibilityLine(cleanLine: string): boolean {
+  return (
+    NO_SPONSORSHIP_RE.test(cleanLine) ||
+    WORK_AUTH_US_RE.test(cleanLine) ||
+    (CLEARANCE_RE.test(cleanLine) && !CLEARANCE_NEGATED_RE.test(cleanLine)) ||
+    EXPORT_CONTROL_RE.test(cleanLine) ||
+    MIN_AGE_RE.test(cleanLine) ||
+    (DRIVERS_LICENSE_RE.test(cleanLine) && !DRIVERS_LICENSE_NEGATED_RE.test(cleanLine))
+  );
+}
+
+/**
+ * Detects employer compensation, benefits, EEO, or hiring-pipeline boilerplate.
+ */
+export function isCompensationOrBoilerplateLine(cleanLine: string): boolean {
+  return COMPENSATION_BOILERPLATE_RE.test(cleanLine) || HIRING_PIPELINE_RE.test(cleanLine);
+}
+
+/**
+ * Extracts the lowest qualifying degree level explicitly stated in text
+ * (e.g. "BS/MS/PhD" -> "bachelor").
+ */
+export function extractDegreeLevelFromText(text: string): DegreeLevel | undefined {
+  for (const deg of DEGREE_PATTERNS) {
+    if (deg.patterns.some((pat) => pat.test(text))) {
+      return deg.level;
+    }
+  }
+  return undefined;
+}
+
+function extractShortContextLabel(cleanLine: string): string {
+  const colonIdx = cleanLine.indexOf(':');
+  if (colonIdx > 1 && colonIdx <= 48) {
+    return cleanLine.slice(0, colonIdx).trim();
+  }
+  const trimmed = cleanLine.trim();
+  return trimmed.length > 90 ? `${trimmed.slice(0, 87).trimEnd()}...` : trimmed;
+}
+
+export function stableContextId(kind: UnscoredContextKind, normalizedKey: string): string {
+  let hash = 2166136261;
+  const input = `ctx|${kind}|${normalizedKey}`;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `ctx_${(hash >>> 0).toString(36)}`;
+}
 
 /**
  * Detects short standalone heading lines that don't match any known section
@@ -243,6 +354,8 @@ const DRIVERS_LICENSE_RE =
 const DRIVERS_LICENSE_NEGATED_RE =
   /\b(?:no\s+(?:valid\s+)?driver'?s?\s+license|driver'?s?\s+license\s+(?:is\s+)?not\s+required)\b/i;
 const TRAVEL_RE = /\b(?:up to\s+)?(\d{1,3})%\s+travel\b/i;
+const TRAVEL_AFTER_RE =
+  /\btravel(?:\s+requirement|\s+required)?\s*(?::\s*)?(?:of\s+)?(?:up\s+to\s+|approx\.?\s+)?(\d{1,3})%/i;
 
 const MONTH_NAME_TO_NUM: Record<string, number> = {
   jan: 1,
@@ -417,7 +530,7 @@ export function extractJobMetadataHints(
   if (/\bhybrid\b/i.test(combined)) workArrangement = 'hybrid';
   else if (/\b(remote|work from home|telecommute|100% remote)\b/i.test(combined)) {
     workArrangement = 'remote';
-  } else if (/\b(on-?site|in-?office|in person)\b/i.test(combined)) {
+  } else if (/\b(on-?site|in-?office|in-?person)\b/i.test(combined)) {
     workArrangement = 'onsite';
   }
 
@@ -453,7 +566,7 @@ export function extractJobMetadataHints(
     }
   }
 
-  const travelMatch = TRAVEL_RE.exec(rawText);
+  const travelMatch = TRAVEL_RE.exec(rawText) ?? TRAVEL_AFTER_RE.exec(rawText);
   const travelPercent = travelMatch ? Math.min(100, Number(travelMatch[1])) : undefined;
 
   let compensation: JobCompensation | undefined;
@@ -500,26 +613,35 @@ function stableRequirementId(category: RequirementCategory, normalizedKey: strin
 }
 
 /**
- * Extracts deduplicated atomic requirements from a job description while
- * ignoring company marketing blurbs and benefits sections.
+ * Extracts deduplicated atomic requirements AND separated unscored context
+ * (soft traits, routine workplace practices, and company-specific future
+ * duties) from a job description while ignoring marketing blurbs and benefits.
  *
  * Cross-category deduplication precedence: if the same canonical skill appears
  * in both `required_skills` and `preferred_qualifications`, `required_skills`
  * takes precedence and the duplicate is removed from `preferred_qualifications`.
  */
-export function extractAtomicRequirements(rawDescription: string): AtomicRequirement[] {
-  type SectionMode =
-    'neutral' | 'metadata' | 'ignored' | 'required' | 'preferred' | 'responsibilities';
+export function extractJobRequirementsWithContext(rawDescription: string): {
+  requirements: AtomicRequirement[];
+  unscoredContext: UnscoredJobContextItem[];
+} {
   let sectionMode: SectionMode = 'neutral';
   let sectionLabel = 'General';
 
   const candidates: AtomicRequirement[] = [];
+  const contextCandidates: UnscoredJobContextItem[] = [];
   const lines = rawDescription.split('\n');
 
+  const pushContext = (kind: UnscoredContextKind, sourceText: string, reason: string): void => {
+    const label = extractShortContextLabel(sourceText);
+    const id = stableContextId(kind, label.toLowerCase().slice(0, 80));
+    contextCandidates.push({ id, kind, label, sourceText, reason });
+  };
+
   // Pre-scan to detect whether the posting contains explicit requirement /
-  // qualification / responsibility section headings (Q2). When it does, opening
-  // company-intro blurbs and partner-logo lists in `neutral`/`metadata` sections
-  // do NOT emit skills, while Eligibility checks still run everywhere.
+  // qualification / responsibility / soft-signal section headings (Q2). When it
+  // does, opening company-intro blurbs and partner-logo lists in `neutral`/
+  // `metadata` sections do NOT emit skills, while Eligibility checks still run everywhere.
   const hasStructuredSections = lines.some((raw) => {
     const trimmed = raw.trim();
     if (!trimmed || /^[•\-*▪▸●]/.test(trimmed)) return false;
@@ -528,7 +650,8 @@ export function extractAtomicRequirements(rawDescription: string): AtomicRequire
       h.length <= 64 &&
       (REQUIRED_SECTION_RE.test(h) ||
         PREFERRED_SECTION_RE.test(h) ||
-        RESPONSIBILITIES_SECTION_RE.test(h))
+        RESPONSIBILITIES_SECTION_RE.test(h) ||
+        SOFT_SIGNALS_SUBHEADING_RE.test(h))
     );
   });
 
@@ -560,6 +683,20 @@ export function extractAtomicRequirements(rawDescription: string): AtomicRequire
       }
       if (RESPONSIBILITIES_SECTION_RE.test(headingCandidate)) {
         sectionMode = 'responsibilities';
+        sectionLabel = headingCandidate;
+        continue;
+      }
+      if (SOFT_SIGNALS_SUBHEADING_RE.test(headingCandidate)) {
+        sectionMode = 'soft_signals';
+        sectionLabel = headingCandidate;
+        continue;
+      }
+      if (TECHNICAL_SUBHEADING_RE.test(headingCandidate)) {
+        // Sub-heading like "Technical:" under "Preferred Qualifications" preserves
+        // the enclosing section mode instead of resetting to neutral and dropping lines.
+        if (sectionMode === 'neutral' || sectionMode === 'metadata' || sectionMode === 'soft_signals') {
+          sectionMode = 'required';
+        }
         sectionLabel = headingCandidate;
         continue;
       }
@@ -705,6 +842,43 @@ export function extractAtomicRequirements(rawDescription: string): AtomicRequire
       continue;
     }
 
+    // Location/relocation logistics rows are metadata, not scorable qualifications.
+    if (LOCATION_LOGISTICS_RE.test(cleanLine)) {
+      continue;
+    }
+
+    // Soft-signals sub-sections (e.g. "Non-technical:", "Soft Skills") never emit
+    // scored requirements; capture substantive traits for interview/cover-letter prep.
+    if (sectionMode === 'soft_signals') {
+      if (cleanLine.length >= 16) {
+        pushContext(
+          'soft_signal',
+          cleanLine,
+          'Soft trait or interpersonal quality — cannot be objectively scored from a resume.',
+        );
+      }
+      continue;
+    }
+
+    // Check trait-labeled values (e.g. "Intensity: The LLM landscape...", "Learning velocity: ...")
+    // BEFORE skill extraction so prose inside culture bullets never leaks stray required skills.
+    if (TRAIT_LABEL_PREFIX_RE.test(cleanLine)) {
+      if (isRoutineWorkplacePracticeLine(cleanLine)) {
+        pushContext(
+          'routine_practice',
+          cleanLine,
+          'Routine workplace practice — commonly implied and not penalized if omitted.',
+        );
+      } else {
+        pushContext(
+          'soft_signal',
+          cleanLine,
+          'Unverifiable trait, mindset, or culture value — excluded from numerical fit scoring.',
+        );
+      }
+      continue;
+    }
+
     // 2. Education & Certifications / Licenses
     let matchedDegreeOrCred = false;
     for (const deg of DEGREE_PATTERNS) {
@@ -812,12 +986,36 @@ export function extractAtomicRequirements(rawDescription: string): AtomicRequire
       !yearsMatch &&
       !matchedDegreeOrCred &&
       !matchedEligibility &&
-      !OPEN_VOCAB_NON_TECHNICAL_RE.test(cleanLine) &&
       cleanLine.length >= 25 &&
       (sectionMode === 'responsibilities' ||
         sectionMode === 'required' ||
         sectionMode === 'preferred')
     ) {
+      if (OPEN_VOCAB_NON_TECHNICAL_RE.test(cleanLine)) {
+        pushContext(
+          'soft_signal',
+          cleanLine,
+          'Unverifiable soft trait or cultural value — excluded from numerical fit scoring.',
+        );
+        continue;
+      }
+      if (isRoutineWorkplacePracticeLine(cleanLine)) {
+        pushContext(
+          'routine_practice',
+          cleanLine,
+          'Routine workplace practice — commonly implied and not penalized if omitted.',
+        );
+        continue;
+      }
+      if (isCompanySpecificFutureDutyLine(cleanLine, sectionMode)) {
+        pushContext(
+          'role_duty',
+          cleanLine,
+          'Company-specific future duty — excluded from fit scoring so it does not penalize absent internal context.',
+        );
+        continue;
+      }
+
       const norm = cleanLine.toLowerCase().slice(0, 80);
       const cat: RequirementCategory =
         sectionMode === 'responsibilities'
@@ -874,5 +1072,19 @@ export function extractAtomicRequirements(rawDescription: string): AtomicRequire
     }
   }
 
-  return Array.from(deduped.values());
+  const dedupedContext = new Map<string, UnscoredJobContextItem>();
+  for (const ctx of contextCandidates) {
+    if (!dedupedContext.has(ctx.id)) {
+      dedupedContext.set(ctx.id, ctx);
+    }
+  }
+
+  return {
+    requirements: Array.from(deduped.values()),
+    unscoredContext: Array.from(dedupedContext.values()),
+  };
+}
+
+export function extractAtomicRequirements(rawDescription: string): AtomicRequirement[] {
+  return extractJobRequirementsWithContext(rawDescription).requirements;
 }

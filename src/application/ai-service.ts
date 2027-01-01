@@ -17,6 +17,7 @@ import {
   sanitizeFieldsForAIClassification,
   sanitizeUntrustedText,
   validateAnswerDraftOutputs,
+  validateExtractedRequirements,
   validateRequirementEvaluationOutputs,
 } from '../ai/sanitizer';
 import {
@@ -27,12 +28,14 @@ import {
   type AIProviderConfig,
   type AIProviderId,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../ai/schemas';
 import {
   requestAICheckAvailability,
   requestAIClassifyFields,
   requestAIDraftAnswer,
   requestAIEvaluateRequirements,
+  requestAIExtractRequirements,
 } from '../browser/messaging/client';
 import { matchOptionValue, resolveProfileFieldValue } from '../domain/autofill/planner';
 import { checkAutofillFieldSafety } from '../domain/autofill/safety';
@@ -41,7 +44,23 @@ import type {
   CanonicalProfileField,
   ScannedFieldMetadata,
 } from '../domain/autofill/types';
-import type { JobSnapshot } from '../domain/job/schemas';
+import {
+  isCompanySpecificFutureDutyLine,
+  isCompensationOrBoilerplateLine,
+  isRoutineWorkplacePracticeLine,
+  isSoftTraitOrValueLine,
+  stableContextId,
+} from '../domain/job/requirement-extractor';
+import type {
+  AtomicRequirement,
+  JobSnapshot,
+  RequirementCategory,
+  UnscoredJobContextItem,
+} from '../domain/job/schemas';
+import {
+  canonicalizeSkillName,
+  extractKnownSkillKeysFromText,
+} from '../domain/matching/skill-aliases';
 import {
   buildEvidencePoolFromMasterProfile,
   buildEvidencePoolFromResume,
@@ -321,6 +340,340 @@ async function computeHybridPrioritization(params: {
 }
 
 const MAX_REQS_PER_AI_BATCH = 15;
+const MAX_EXTRACTION_CACHE_ENTRIES = 25;
+
+interface CachedAIExtraction {
+  requirements: AtomicRequirement[];
+  unscoredContext: UnscoredJobContextItem[];
+  warnings: string[];
+}
+
+const aiExtractionCache = new Map<string, CachedAIExtraction>();
+
+export function clearAIExtractionCache(): void {
+  aiExtractionCache.clear();
+}
+
+function fnv1aHash(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function stableAiRequirementId(category: RequirementCategory, key: string): string {
+  return `req_ai_${fnv1aHash(`${category}|${key}`)}`;
+}
+
+function mergeUnscoredContextLists(
+  primary: readonly UnscoredJobContextItem[],
+  secondary: readonly UnscoredJobContextItem[],
+): UnscoredJobContextItem[] {
+  const seen = new Set<string>();
+  const out: UnscoredJobContextItem[] = [];
+  for (const item of [...primary, ...secondary]) {
+    const key = item.label.trim().toLowerCase();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
+function hasStructuredConstraint(req: AtomicRequirement): boolean {
+  return (
+    req.constraints.requiredSkillKeys.length > 0 ||
+    req.constraints.minYearsExperience !== undefined ||
+    req.constraints.requiredDegreeLevel !== undefined ||
+    req.constraints.requiredCredentialNames.length > 0
+  );
+}
+
+function mergeAiAndDeterministicRequirements(
+  deterministicReqs: readonly AtomicRequirement[],
+  deterministicContext: readonly UnscoredJobContextItem[],
+  validatedAi: ReturnType<typeof validateExtractedRequirements>,
+): { requirements: AtomicRequirement[]; unscoredContext: UnscoredJobContextItem[] } {
+  // 1. Convert validated AI items into AtomicRequirement records.
+  const aiAtomic: AtomicRequirement[] = validatedAi.requirements.map((item) => {
+    const skillKeys = extractKnownSkillKeysFromText(item.description);
+    const hasHardConstraint =
+      item.minYearsExperience !== undefined || item.requiredDegreeLevel !== undefined;
+    const category: RequirementCategory =
+      item.category === 'preferred_qualifications'
+        ? 'preferred_qualifications'
+        : hasHardConstraint
+          ? item.requiredDegreeLevel
+            ? 'education_certifications'
+            : 'experience_responsibilities'
+          : item.category;
+    return {
+      id: stableAiRequirementId(category, item.description.toLowerCase().slice(0, 80)),
+      sourceText: item.sourceQuote,
+      normalizedDescription: item.description,
+      category,
+      priority: category === 'preferred_qualifications' ? 'preferred' : item.priority,
+      constraints: {
+        requiredSkillKeys: skillKeys,
+        requiredCredentialNames: [],
+        ...(item.minYearsExperience !== undefined
+          ? { minYearsExperience: item.minYearsExperience }
+          : {}),
+        ...(item.requiredDegreeLevel !== undefined
+          ? { requiredDegreeLevel: item.requiredDegreeLevel }
+          : {}),
+      },
+      sourceLocation: 'AI-extracted',
+    };
+  });
+
+  // 2. Deterministic Floor:
+  // - Eligibility stays 100% deterministic (LLM can never add, remove, or alter it).
+  // - Structured degrees, credentials, years, and canonical skills from the
+  //   deterministic parser are preserved.
+  // - Noisy deterministic open-vocab guesses are replaced by AI's clean items.
+  const eligibility = deterministicReqs.filter((r) => r.category === 'eligibility');
+  const detStructured = deterministicReqs.filter(
+    (r) => r.category !== 'eligibility' && hasStructuredConstraint(r),
+  );
+
+  const requiredSkillKeys = new Set<string>();
+  const preferredSkillKeys = new Set<string>();
+  const coveredDegrees = new Set<string>();
+  const coveredYears = new Set<number>();
+  const coveredCredentials = new Set<string>();
+
+  for (const r of detStructured) {
+    if (r.constraints.requiredDegreeLevel) coveredDegrees.add(r.constraints.requiredDegreeLevel);
+    if (r.constraints.minYearsExperience !== undefined) {
+      coveredYears.add(r.constraints.minYearsExperience);
+    }
+    for (const cName of r.constraints.requiredCredentialNames) {
+      const canonCred = canonicalizeSkillName(cName);
+      if (canonCred) coveredCredentials.add(canonCred);
+    }
+    if (r.category === 'required_skills') {
+      for (const k of r.constraints.requiredSkillKeys) requiredSkillKeys.add(k);
+    } else if (r.category === 'preferred_qualifications') {
+      for (const k of r.constraints.requiredSkillKeys) preferredSkillKeys.add(k);
+    }
+  }
+
+  let mergedNonEligibility: AtomicRequirement[] = [...detStructured];
+  const seenDescs = new Set(detStructured.map((r) => r.normalizedDescription.toLowerCase()));
+
+  for (const aiReq of aiAtomic) {
+    if (
+      aiReq.constraints.requiredDegreeLevel &&
+      coveredDegrees.has(aiReq.constraints.requiredDegreeLevel)
+    ) {
+      continue;
+    }
+    if (
+      aiReq.constraints.minYearsExperience !== undefined &&
+      coveredYears.has(aiReq.constraints.minYearsExperience)
+    ) {
+      continue;
+    }
+
+    // Deduplicate credentials already extracted deterministically
+    const aiCanonDesc = canonicalizeSkillName(aiReq.normalizedDescription);
+    if (
+      (aiCanonDesc && coveredCredentials.has(aiCanonDesc)) ||
+      (aiReq.constraints.requiredSkillKeys.length === 1 &&
+        coveredCredentials.has(aiReq.constraints.requiredSkillKeys[0]!))
+    ) {
+      continue;
+    }
+
+    if (
+      aiReq.constraints.requiredSkillKeys.length === 1 &&
+      !aiReq.constraints.minYearsExperience &&
+      !aiReq.constraints.requiredDegreeLevel
+    ) {
+      const k = aiReq.constraints.requiredSkillKeys[0]!;
+      if (requiredSkillKeys.has(k)) {
+        continue;
+      }
+      if (preferredSkillKeys.has(k)) {
+        // Required-beats-preferred reconciliation: upgrade deterministic preferred
+        // skill to required_skills when AI marks it required.
+        if (aiReq.category === 'required_skills') {
+          preferredSkillKeys.delete(k);
+          requiredSkillKeys.add(k);
+          mergedNonEligibility = mergedNonEligibility.map((existing) =>
+            existing.category === 'preferred_qualifications' &&
+            existing.constraints.requiredSkillKeys.length === 1 &&
+            existing.constraints.requiredSkillKeys[0] === k &&
+            existing.constraints.minYearsExperience === undefined &&
+            existing.constraints.requiredDegreeLevel === undefined
+              ? { ...existing, category: 'required_skills', priority: 'required' }
+              : existing,
+          );
+        }
+        continue;
+      }
+      if (aiReq.category === 'required_skills') requiredSkillKeys.add(k);
+      else if (aiReq.category === 'preferred_qualifications') preferredSkillKeys.add(k);
+    } else if (
+      aiReq.constraints.requiredSkillKeys.length > 1 &&
+      !aiReq.constraints.minYearsExperience &&
+      !aiReq.constraints.requiredDegreeLevel
+    ) {
+      // Multi-skill compound AI items: if every constituent skill is already covered,
+      // skip as duplicate. Otherwise clear requiredSkillKeys so deterministic-matcher
+      // evaluates the full compound concept via Level 2/3 instead of locking on [0] only.
+      const allCovered = aiReq.constraints.requiredSkillKeys.every(
+        (k) => requiredSkillKeys.has(k) || preferredSkillKeys.has(k),
+      );
+      if (allCovered) continue;
+      aiReq.constraints = { ...aiReq.constraints, requiredSkillKeys: [] };
+    }
+
+    const descKey = aiReq.normalizedDescription.toLowerCase();
+    if (seenDescs.has(descKey)) continue;
+    seenDescs.add(descKey);
+    mergedNonEligibility.push(aiReq);
+  }
+
+  // Cross-category precedence: required_skills beats preferred_qualifications for the same skill key
+  const finalReqs: AtomicRequirement[] = [...eligibility];
+  for (const r of mergedNonEligibility) {
+    if (
+      r.category === 'preferred_qualifications' &&
+      r.constraints.requiredSkillKeys.length === 1 &&
+      r.constraints.minYearsExperience === undefined &&
+      r.constraints.requiredDegreeLevel === undefined &&
+      requiredSkillKeys.has(r.constraints.requiredSkillKeys[0]!)
+    ) {
+      continue;
+    }
+    finalReqs.push(r);
+  }
+
+  const aiContext: UnscoredJobContextItem[] = validatedAi.unscoredContext.map((c) => ({
+    id: stableContextId(c.kind, c.label.toLowerCase().slice(0, 80)),
+    kind: c.kind,
+    label: c.label,
+    sourceText: c.sourceQuote || c.label,
+    reason: c.reason,
+  }));
+
+  return {
+    requirements: finalReqs,
+    unscoredContext: mergeUnscoredContextLists(aiContext, deterministicContext),
+  };
+}
+
+async function resolveLevel3RequirementsForJob(params: {
+  job: JobSnapshot;
+  aiConfig: AIProviderConfig;
+  onDownloadProgress?: (loaded: number, total: number) => void;
+}): Promise<{
+  requirements: AtomicRequirement[];
+  unscoredContext: UnscoredJobContextItem[];
+  usedAiExtraction: boolean;
+  warnings: string[];
+  extractionError?: string;
+}> {
+  const detReqs = params.job.requirements;
+  const detContext = params.job.unscoredContext ?? [];
+  const rawJd = sanitizeUntrustedText(params.job.rawDescription, 16_000);
+
+  if (rawJd.length < 20) {
+    return {
+      requirements: [...detReqs],
+      unscoredContext: [...detContext],
+      usedAiExtraction: false,
+      warnings: [],
+    };
+  }
+
+  const modelKey =
+    params.aiConfig.providerId === 'chrome_builtin' ? 'chrome-on-device' : params.aiConfig.model;
+  const cacheKey = `${params.aiConfig.providerId}|${modelKey}|${fnv1aHash(params.job.rawDescription)}`;
+  const cached = aiExtractionCache.get(cacheKey);
+  if (cached) {
+    aiExtractionCache.delete(cacheKey);
+    aiExtractionCache.set(cacheKey, cached);
+    return {
+      requirements: cached.requirements,
+      unscoredContext: cached.unscoredContext,
+      usedAiExtraction: true,
+      warnings: cached.warnings,
+    };
+  }
+
+  const payload = {
+    jobTitle: params.job.title ? sanitizeUntrustedText(params.job.title, 200) : undefined,
+    company: params.job.company ? sanitizeUntrustedText(params.job.company, 200) : undefined,
+    rawDescription: rawJd,
+  };
+
+  let rawExtraction: AIRequirementExtractionResponse | null = null;
+  let extractionError: string | undefined;
+  try {
+    if (params.aiConfig.providerId === 'chrome_builtin') {
+      if (chromeBuiltInProvider.extractRequirements) {
+        rawExtraction = await chromeBuiltInProvider.extractRequirements(payload, {
+          config: params.aiConfig,
+          onDownloadProgress: params.onDownloadProgress,
+        });
+      }
+    } else {
+      const res = await requestAIExtractRequirements(payload);
+      if (res.ok) {
+        rawExtraction = res.data;
+      } else {
+        extractionError = res.error.message;
+      }
+    }
+  } catch (err) {
+    rawExtraction = null;
+    extractionError = err instanceof Error ? err.message : 'AI requirement extraction failed.';
+  }
+
+  if (!rawExtraction || rawExtraction.requirements.length === 0) {
+    return {
+      requirements: [...detReqs],
+      unscoredContext: [...detContext],
+      usedAiExtraction: false,
+      warnings: [],
+      extractionError,
+    };
+  }
+
+  const validated = validateExtractedRequirements(rawExtraction, params.job.rawDescription);
+  if (validated.requirements.length === 0) {
+    return {
+      requirements: [...detReqs],
+      unscoredContext: [...detContext],
+      usedAiExtraction: false,
+      warnings: validated.warnings,
+    };
+  }
+
+  const merged = mergeAiAndDeterministicRequirements(detReqs, detContext, validated);
+  const entry: CachedAIExtraction = {
+    requirements: merged.requirements,
+    unscoredContext: merged.unscoredContext,
+    warnings: validated.warnings,
+  };
+  aiExtractionCache.set(cacheKey, entry);
+  if (aiExtractionCache.size > MAX_EXTRACTION_CACHE_ENTRIES) {
+    const oldestKey = aiExtractionCache.keys().next().value;
+    if (oldestKey !== undefined) aiExtractionCache.delete(oldestKey);
+  }
+
+  return {
+    requirements: merged.requirements,
+    unscoredContext: merged.unscoredContext,
+    usedAiExtraction: true,
+    warnings: validated.warnings,
+  };
+}
 
 async function invokeRequirementEvaluationBatch(
   config: AIProviderConfig,
@@ -389,7 +742,12 @@ function mergeLlmEvaluationsWithDeterministic(
   llmResponse: AIRequirementEvaluationResponse,
   suppliedRequirementIds: ReadonlySet<string>,
   suppliedSnippetsById: ReadonlyMap<string, SupportingEvidenceSnippet>,
-): { merged: RequirementEvaluation[]; warnings: string[]; excludedNonRequirements: number } {
+): {
+  merged: RequirementEvaluation[];
+  warnings: string[];
+  excludedNonRequirements: number;
+  excludedItems: UnscoredJobContextItem[];
+} {
   // Security invariant (H5): Validate strictly against the EXACT sets of
   // requirement IDs and evidence IDs that were actually transmitted in the prompt.
   const suppliedEvidenceIds = new Set(suppliedSnippetsById.keys());
@@ -401,6 +759,7 @@ function mergeLlmEvaluationsWithDeterministic(
   const llmById = new Map(validated.evaluations.map((e) => [e.requirementId, e]));
   const warnings = [...validated.warnings];
   let excludedNonRequirements = 0;
+  const excludedItems: UnscoredJobContextItem[] = [];
 
   const merged: RequirementEvaluation[] = [];
   for (const base of baseEvaluations) {
@@ -411,11 +770,37 @@ function mergeLlmEvaluationsWithDeterministic(
     }
 
     // Q4 defense-in-depth: allow `not_applicable` ONLY on unstructured narrative lines
-    // (benefits, EEO, hiring process, post-hire goals) so prompt injection can never
-    // erase real deterministic skill, degree, years, or credential requirements.
+    // (benefits, EEO, hiring process, post-hire goals, soft traits, routine practices)
+    // so prompt injection can never erase real deterministic skill, degree, years, or credential requirements.
     if (aiItem.status === 'not_applicable') {
       if (base.isNarrativeResponsibility) {
         excludedNonRequirements += 1;
+        const combinedText = `${base.description} ${base.sourceText}`;
+        const isBoilerplate =
+          isCompensationOrBoilerplateLine(combinedText) ||
+          /\b(catered\s+lunches|free\s+snacks|team\s+offsites|employer\s+perk|benefits?|unlimited\s+pto|health\s+insurance|equal\s+opportunity)\b/i.test(
+            `${combinedText} ${aiItem.explanation}`,
+          );
+        if (!isBoilerplate) {
+          const kind: UnscoredJobContextItem['kind'] = isRoutineWorkplacePracticeLine(combinedText)
+            ? 'routine_practice'
+            : isCompanySpecificFutureDutyLine(combinedText, 'responsibilities')
+              ? 'role_duty'
+              : isSoftTraitOrValueLine(combinedText)
+                ? 'soft_signal'
+                : 'role_duty';
+          const label =
+            base.description.length > 90
+              ? `${base.description.slice(0, 87).trimEnd()}...`
+              : base.description;
+          excludedItems.push({
+            id: stableContextId(kind, label.toLowerCase().slice(0, 80)),
+            kind,
+            label,
+            sourceText: base.sourceText,
+            reason: aiItem.explanation || 'Excluded as non-scorable context by AI review.',
+          });
+        }
         continue;
       }
       warnings.push(
@@ -440,7 +825,36 @@ function mergeLlmEvaluationsWithDeterministic(
     });
   }
 
-  return { merged, warnings, excludedNonRequirements };
+  return { merged, warnings, excludedNonRequirements, excludedItems };
+}
+
+function buildRequirementPromptItems(
+  requirements: readonly AtomicRequirement[],
+  evaluations: readonly RequirementEvaluation[],
+): RequirementPromptItem[] {
+  const reqById = new Map(requirements.map((r) => [r.id, r]));
+  const items: RequirementPromptItem[] = [];
+
+  for (const ev of evaluations) {
+    // Deterministic Floor (Q5=A): Keep concrete structured requirements already
+    // proven `fully_supported` locked as deterministic (zero wasted tokens, zero
+    // LLM drift or prompt-injection surface on proven matches).
+    if (!ev.isNarrativeResponsibility && ev.status === 'fully_supported') {
+      continue;
+    }
+    const req = reqById.get(ev.requirementId);
+    if (!req || req.category === 'eligibility') continue;
+    items.push({
+      id: req.id,
+      category: req.category,
+      priority: req.priority,
+      description: sanitizeUntrustedText(req.normalizedDescription, 400),
+      sourceText: sanitizeUntrustedText(req.sourceText, 600),
+    });
+    if (items.length >= 60) break;
+  }
+
+  return items;
 }
 
 export interface Level3AnalysisResult {
@@ -506,18 +920,18 @@ export async function runLevel3JobFitAnalysis(params: {
       };
     }
 
-    const reqPromptItems: RequirementPromptItem[] = params.job.requirements
-      .filter((r) => r.category !== 'eligibility')
-      .slice(0, 60)
-      .map((r) => ({
-        id: r.id,
-        category: r.category,
-        priority: r.priority,
-        description: sanitizeUntrustedText(r.normalizedDescription, 400),
-        sourceText: sanitizeUntrustedText(r.sourceText, 600),
-      }));
+    // Resolve requirements via cached optional AI extraction + deterministic floor merge.
+    // Falls back silently to deterministic extraction if provider fails or returns invalid JSON.
+    const resolvedReqs = await resolveLevel3RequirementsForJob({
+      job: params.job,
+      aiConfig,
+      onDownloadProgress: params.onDownloadProgress,
+    });
+    const activeRequirements = resolvedReqs.requirements;
+    let combinedUnscoredContext = resolvedReqs.unscoredContext;
 
-    if (reqPromptItems.length === 0) {
+    const scorableCount = activeRequirements.filter((r) => r.category !== 'eligibility').length;
+    if (scorableCount === 0) {
       return {
         ok: true,
         data: {
@@ -528,20 +942,18 @@ export async function runLevel3JobFitAnalysis(params: {
       };
     }
 
-    const suppliedRequirementIds = new Set(reqPromptItems.map((r) => r.id));
-
     // Embed requirements once (only when local semantic matching is enabled).
     let requirementVectors: Map<string, Float32Array> | undefined;
     if (settings.semanticConfig.enabled) {
       const reqVecArray = await localSubwordEmbeddingProvider.embed(
-        params.job.requirements.map((r) =>
+        activeRequirements.map((r) =>
           buildRequirementQueryText(r.normalizedDescription, r.sourceText),
         ),
       );
       requirementVectors = new Map<string, Float32Array>();
-      for (let i = 0; i < params.job.requirements.length; i++) {
+      for (let i = 0; i < activeRequirements.length; i++) {
         const vec = reqVecArray[i];
-        if (vec) requirementVectors.set(params.job.requirements[i]!.id, vec);
+        if (vec) requirementVectors.set(activeRequirements[i]!.id, vec);
       }
     }
 
@@ -551,7 +963,7 @@ export async function runLevel3JobFitAnalysis(params: {
     };
     const masterPool = buildEvidencePoolFromMasterProfile(masterProfile);
     const detCandidateEvals = evaluateRequirementsDeterministically(
-      params.job.requirements,
+      activeRequirements,
       masterPool,
       now,
       matcherOptions,
@@ -563,47 +975,90 @@ export async function runLevel3JobFitAnalysis(params: {
       requirementVectors,
       semanticConfig: settings.semanticConfig,
     });
-    const masterBundle = buildSuppliedEvidenceBundle(
-      masterPool,
-      masterProfile,
-      60,
-      masterPrior.prioritizedScores,
-    );
-    const masterRes = await invokeRequirementEvaluationProvider(
-      aiConfig,
-      reqPromptItems,
-      masterBundle.promptItems,
-      params.onDownloadProgress,
-    );
 
-    if (!masterRes.ok) {
-      return {
-        ok: true,
-        data: {
-          report: localFallbackReport,
-          usedFallback: true,
-          notice: `AI evaluation unavailable (${masterRes.error}). Showing ${fallbackLabel} scores.`,
-        },
+    const masterReqPromptItems = buildRequirementPromptItems(
+      activeRequirements,
+      masterPrior.fallbackEvaluations,
+    );
+    const masterSuppliedReqIds = new Set(masterReqPromptItems.map((r) => r.id));
+
+    let masterMerged: ReturnType<typeof mergeLlmEvaluationsWithDeterministic>;
+    if (masterReqPromptItems.length === 0) {
+      if (!resolvedReqs.usedAiExtraction) {
+        return {
+          ok: true,
+          data: {
+            report: localFallbackReport,
+            usedFallback: true,
+            notice: resolvedReqs.extractionError
+              ? `AI extraction unavailable (${resolvedReqs.extractionError}). Showing ${fallbackLabel} scores.`
+              : `All extracted requirements were already verified locally; showing ${fallbackLabel} scores.`,
+          },
+        };
+      }
+      // AI extraction succeeded and every requirement is already deterministically fully_supported.
+      masterMerged = {
+        merged: masterPrior.fallbackEvaluations,
+        warnings: [],
+        excludedNonRequirements: 0,
+        excludedItems: [],
       };
+    } else {
+      const masterBundle = buildSuppliedEvidenceBundle(
+        masterPool,
+        masterProfile,
+        60,
+        masterPrior.prioritizedScores,
+      );
+      const masterRes = await invokeRequirementEvaluationProvider(
+        aiConfig,
+        masterReqPromptItems,
+        masterBundle.promptItems,
+        params.onDownloadProgress,
+      );
+
+      if (!masterRes.ok) {
+        return {
+          ok: true,
+          data: {
+            report: localFallbackReport,
+            usedFallback: true,
+            notice: `AI evaluation unavailable (${masterRes.error}). Showing ${fallbackLabel} scores.`,
+          },
+        };
+      }
+
+      masterMerged = mergeLlmEvaluationsWithDeterministic(
+        masterPrior.fallbackEvaluations,
+        masterRes.data,
+        masterSuppliedReqIds,
+        masterBundle.snippetById,
+      );
     }
 
-    const masterMerged = mergeLlmEvaluationsWithDeterministic(
-      masterPrior.fallbackEvaluations,
-      masterRes.data,
-      suppliedRequirementIds,
-      masterBundle.snippetById,
-    );
     const candidateFit = scoreQualificationFit(masterMerged.merged, settings.scoringWeights);
 
     // 2. Evaluate Resume Fit separately (using ONLY active resume evidence!)
     let resumeFit: QualificationFitScore | null = null;
-    const warnings: string[] = [...masterMerged.warnings];
+    const warnings: string[] = [
+      ...(resolvedReqs.extractionError
+        ? [
+            `AI requirement extraction fell back to deterministic parsing (${resolvedReqs.extractionError}).`,
+          ]
+        : []),
+      ...resolvedReqs.warnings,
+      ...masterMerged.warnings,
+    ];
     let excludedCount = masterMerged.excludedNonRequirements;
+    combinedUnscoredContext = mergeUnscoredContextLists(
+      combinedUnscoredContext,
+      masterMerged.excludedItems,
+    );
 
     if (activeResume) {
       const resumePool = buildEvidencePoolFromResume(activeResume);
       const detResumeEvals = evaluateRequirementsDeterministically(
-        params.job.requirements,
+        activeRequirements,
         resumePool,
         now,
         matcherOptions,
@@ -615,33 +1070,52 @@ export async function runLevel3JobFitAnalysis(params: {
         requirementVectors,
         semanticConfig: settings.semanticConfig,
       });
-      const resumeBundle = buildSuppliedEvidenceBundle(
-        resumePool,
-        masterProfile,
-        60,
-        resumePrior.prioritizedScores,
+
+      const resumeReqPromptItems = buildRequirementPromptItems(
+        activeRequirements,
+        resumePrior.fallbackEvaluations,
       );
-      const resumeRes = await invokeRequirementEvaluationProvider(
-        aiConfig,
-        reqPromptItems,
-        resumeBundle.promptItems,
-        params.onDownloadProgress,
-      );
-      if (resumeRes.ok) {
-        const resumeMerged = mergeLlmEvaluationsWithDeterministic(
-          resumePrior.fallbackEvaluations,
-          resumeRes.data,
-          suppliedRequirementIds,
-          resumeBundle.snippetById,
-        );
-        resumeFit = scoreQualificationFit(resumeMerged.merged, settings.scoringWeights);
-        warnings.push(...resumeMerged.warnings);
-        excludedCount = Math.max(excludedCount, resumeMerged.excludedNonRequirements);
+      const resumeSuppliedReqIds = new Set(resumeReqPromptItems.map((r) => r.id));
+
+      if (resumeReqPromptItems.length === 0) {
+        resumeFit = scoreQualificationFit(resumePrior.fallbackEvaluations, settings.scoringWeights);
       } else {
-        resumeFit = localFallbackReport.resumeFit;
-        warnings.push(
-          `Active resume AI pass failed (${resumeRes.error}); Resume Fit uses ${fallbackLabel} matching.`,
+        const resumeBundle = buildSuppliedEvidenceBundle(
+          resumePool,
+          masterProfile,
+          60,
+          resumePrior.prioritizedScores,
         );
+        const resumeRes = await invokeRequirementEvaluationProvider(
+          aiConfig,
+          resumeReqPromptItems,
+          resumeBundle.promptItems,
+          params.onDownloadProgress,
+        );
+        if (resumeRes.ok) {
+          const resumeMerged = mergeLlmEvaluationsWithDeterministic(
+            resumePrior.fallbackEvaluations,
+            resumeRes.data,
+            resumeSuppliedReqIds,
+            resumeBundle.snippetById,
+          );
+          resumeFit = scoreQualificationFit(resumeMerged.merged, settings.scoringWeights);
+          warnings.push(...resumeMerged.warnings);
+          excludedCount = Math.max(excludedCount, resumeMerged.excludedNonRequirements);
+          combinedUnscoredContext = mergeUnscoredContextLists(
+            combinedUnscoredContext,
+            resumeMerged.excludedItems,
+          );
+        } else {
+          // Keep resumeFit aligned with the same activeRequirements IDs used by candidateFit.
+          resumeFit = scoreQualificationFit(
+            resumePrior.fallbackEvaluations,
+            settings.scoringWeights,
+          );
+          warnings.push(
+            `Active resume AI pass failed (${resumeRes.error}); Resume Fit uses ${fallbackLabel} matching.`,
+          );
+        }
       }
     }
 
@@ -699,10 +1173,11 @@ export async function runLevel3JobFitAnalysis(params: {
       eligibility: evaluateEligibility(params.job, preferences),
       resumeImprovementSuggestions,
       skillsToLearn,
+      unscoredContext: combinedUnscoredContext,
       limitations: [
         ...params.job.extractionWarnings,
         ...warnings,
-        `AI-assisted Level 3 evaluation via ${provider.displayName} (${aiConfig.providerId === 'chrome_builtin' ? 'chrome-on-device' : aiConfig.model}). Final scores are computed deterministically from evidence-verified statuses and are not ATS scores or hiring probabilities.`,
+        `AI-assisted Level 3 evaluation via ${provider.displayName} (${aiConfig.providerId === 'chrome_builtin' ? 'chrome-on-device' : aiConfig.model})${resolvedReqs.usedAiExtraction ? ' (AI extraction + deterministic floor)' : ' (deterministic extraction)'}. Final scores are computed deterministically from evidence-verified statuses and are not ATS scores or hiring probabilities.`,
       ],
     };
 

@@ -3,6 +3,7 @@ import type {
   AIClassifyFieldsInput,
   AIDraftAnswerInput,
   AIEvaluateRequirementsInput,
+  AIExtractRequirementsInput,
   AIProvider,
   AIProviderRuntimeContext,
 } from '../provider-interface';
@@ -10,10 +11,12 @@ import {
   AIAnswerDraftResponseSchema,
   AIFieldClassificationResponseSchema,
   AIRequirementEvaluationResponseSchema,
+  AIRequirementExtractionResponseSchema,
   type AIAnswerDraftResponse,
   type AIAvailabilityResult,
   type AIFieldClassificationResponse,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../schemas';
 import {
   AIProviderError,
@@ -50,6 +53,7 @@ export const localCompanionProvider: AIProvider = {
   capabilities: {
     runsLocallyOnDevice: false,
     requiresCredential: true,
+    supportsRequirementExtraction: true,
     supportsRequirementEvaluation: true,
     supportsFieldClassification: true,
     supportsAnswerDrafting: true,
@@ -104,6 +108,39 @@ export const localCompanionProvider: AIProvider = {
         message: err instanceof Error ? err.message : 'Unable to reach Local Companion Gateway.',
       };
     }
+  },
+
+  async extractRequirements(
+    input: AIExtractRequirementsInput,
+    ctx: AIProviderRuntimeContext,
+  ): Promise<AIRequirementExtractionResponse> {
+    const baseUrl = resolveCompanionBaseUrl(ctx.config.endpointUrl);
+    const token = requireCompanionToken(ctx);
+    const raw = await fetchJsonWithTimeoutAndRetry(
+      `${baseUrl}/v1/extract-requirements`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          model: ctx.config.model,
+          temperature: ctx.config.temperature,
+          maxOutputTokens: Math.min(8192, Math.max(ctx.config.maxOutputTokens, 4096)),
+          jobTitle: input.jobTitle,
+          company: input.company,
+          rawDescription: input.rawDescription,
+        }),
+      },
+      { timeoutMs: ctx.config.timeoutMs, maxRetries: ctx.config.maxRetries },
+    );
+
+    const parsed = AIRequirementExtractionResponseSchema.safeParse(raw);
+    if (!parsed.success) {
+      throw new AIProviderError('Companion gateway returned an invalid requirement extraction.');
+    }
+    return parsed.data;
   },
 
   async evaluateRequirements(

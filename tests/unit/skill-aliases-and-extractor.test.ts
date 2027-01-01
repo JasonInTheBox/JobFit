@@ -3,6 +3,7 @@ import {
   extractApplyByDate,
   extractAtomicRequirements,
   extractJobMetadataHints,
+  extractJobRequirementsWithContext,
   extractYearsExperienceConstraint,
   inferSeniorityFromMinYears,
   parseClearanceRequirement,
@@ -579,5 +580,184 @@ Zetta² is an equal opportunity employer evaluating all applicants without regar
       expect(skillKeys.has(expectedKey), `Expected skill "${expectedKey}"`).toBe(true);
     }
     expect(reqs.some((r) => r.constraints.requiredDegreeLevel === 'bachelor')).toBe(true);
+  });
+
+  it('parses the Vals AI posting cleanly: preserves Preferred -> Technical and Nice to Haves while excluding soft traits, routine practices, and company-specific future duties', () => {
+    const valsJd = `
+About the Role
+We are looking for exceptional engineers to join our team.
+You, alongside our team, will own the platform that runs our benchmarks.
+What You'll Do
+Build distributed systems to run evaluations across multiple models, benchmarks, and machines at scale
+Deploy cloud infrastructure using IAC, including deployment pipelines, servers, logging, monitoring, etc.
+Contribute to the internal and external libraries we maintain, including our public model library
+Develop full-stack features for our platform using React/TypeScript on the frontend and Python/Django on the backend
+Perform code and architecture reviews for other members of the team
+Help establish engineering best practices across the organization
+Collaborate closely with the research team to ensure our infrastructure meets their needs
+Preferred Qualifications
+Technical
+Strong engineering fundamentals: You can build and ship quickly with high quality. You should have a track record of building things of significant scope (within jobs, internships, side projects, open source, etc.)
+Python expertise: Significant experience in Python.
+System Design Experience: You should be familiar with common concepts like VMs, containerization, load balancers, databases, etc. and when to use them appropriately.
+Familiarity with LLMs: You should have experience working with LLM APIs, and understand concepts like temperature, tokenization, reasoning, etc.
+Non-technical:
+Team collaboration: Experience working with development sprints, Git workflows, and pull request reviews.
+Communication: Strong ability to provide and receive feedback effectively. This includes both spoken and written communication (e.g. design docs).
+Comfort with Ambiguity: You will often be the one taking a fuzzy problem and breaking it down into clear and actionable steps.
+Iteration speed: A tenacity to develop and iterate quickly. If you are coming from a large organization, the speed at which we ship might have a learning curve.
+Location: We are an in-person team based in San Francisco. We will support your relocation or transportation as needed.
+Nice to Haves
+Experience with frontend development, ideally React.
+Experience with Django, FastAPI, or other Python-based HTTP servers
+Experience working with AWS infrastructure, including IaC
+Experience at early-stage startups or your own company
+Interest in AI/ML systems and evaluation
+What We Offer
+Highly competitive salary and meaningful ownership. Excellence is well rewarded.
+Relocation and transportation support
+Health/dental insurance coverage
+401K plan
+Unlimited PTO
+About Us
+Founding team: The core methodology behind this platform comes from NLP evaluation research we conducted at Stanford.
+Tech stack: We use Python for most things at Vals AI. Our platform is built on Django, with a React frontend. All of the infra is on AWS using CDK for IaC.
+What We're Looking For
+Learning velocity: The role encompasses a wide variety of tasks. Rather than expecting you to be an expert on Day 1, we are looking for someone who can learn new skills and technologies quickly.
+Ownership: Working in a small, talent-dense team, we expect everyone to show initiative to build where it's needed, not where it's asked. We strive for autonomy over consensus.
+Intensity: The LLM landscape is constantly changing. Foundation model labs are continuously pushing the frontier.
+Solution-oriented mindset: We're looking for people who see opportunities to craft solutions at each juncture, not those who pass hard problems to others or admit defeat.
+`;
+
+    const { requirements, unscoredContext } = extractJobRequirementsWithContext(valsJd);
+    const reqSkillKeys = new Set(requirements.flatMap((r) => r.constraints.requiredSkillKeys));
+    const reqTexts = requirements.map((r) => `${r.normalizedDescription} ${r.sourceText}`);
+    const contextLabels = unscoredContext.map((c) => c.label.toLowerCase());
+    const contextTexts = unscoredContext.map((c) => `${c.label} ${c.sourceText}`.toLowerCase());
+
+    // Real skills & domain competencies extracted from What You'll Do, Preferred -> Technical, and Nice to Haves
+    for (const expectedKey of [
+      'distributed_systems',
+      'infrastructure_as_code',
+      'fullstack_development',
+      'react',
+      'typescript',
+      'python',
+      'django',
+      'system_design',
+      'llm',
+      'llm_apis',
+      'fastapi',
+      'aws',
+    ]) {
+      expect(reqSkillKeys.has(expectedKey), `Expected skill "${expectedKey}"`).toBe(true);
+    }
+
+    // LLM was mentioned in Preferred -> Technical AND in Intensity prose;
+    // Intensity MUST be filtered before skill extraction so LLM stays preferred (not promoted to required_skills).
+    expect(requirements.find((r) => r.constraints.requiredSkillKeys.includes('llm'))?.category).toBe(
+      'preferred_qualifications',
+    );
+
+    // Unverifiable soft traits, routine practices, and company-specific future duties MUST NOT be scored
+    for (const forbidden of [
+      /learning velocity/i,
+      /solution-oriented mindset/i,
+      /comfort with ambiguity/i,
+      /iteration speed/i,
+      /collaborate closely with the research team/i,
+      /contribute to the internal and external libraries/i,
+      /perform code and architecture reviews/i,
+      /help establish engineering best practices/i,
+      /spoken and written communication/i,
+      /in-person team based in san francisco/i,
+      /intensity:/i,
+    ]) {
+      expect(
+        reqTexts.some((t) => forbidden.test(t)),
+        `Forbidden requirement matched ${forbidden}`,
+      ).toBe(false);
+    }
+
+    // Unscored context captures them transparently
+    for (const expectedCtx of [
+      'learning velocity',
+      'ownership',
+      'intensity',
+      'solution-oriented mindset',
+      'comfort with ambiguity',
+      'iteration speed',
+    ]) {
+      expect(
+        contextLabels.some((l) => l.includes(expectedCtx)),
+        `Expected unscored context label containing "${expectedCtx}"`,
+      ).toBe(true);
+    }
+    expect(contextTexts.some((t) => t.includes('code and architecture reviews'))).toBe(true);
+    expect(contextTexts.some((t) => t.includes('engineering best practices'))).toBe(true);
+    expect(contextTexts.some((t) => t.includes('research team'))).toBe(true);
+
+    // Metadata hints detect "in-person" as onsite
+    expect(extractJobMetadataHints(valsJd, 'Software Engineer').workArrangement).toBe('onsite');
+  });
+
+  it('separates Infrastructure as Code from Terraform with strictly one-way implication', () => {
+    const profile = createEmptyMasterProfile('2026-12-30T00:00:00.000Z');
+    profile.skills = [
+      {
+        id: 'sk_cdk',
+        name: 'AWS CDK',
+        normalizedKey: 'aws_cdk',
+        provenance: 'explicit_skill',
+        evidenceIds: [],
+      },
+    ];
+
+    const jd = `
+Requirements:
+- Infrastructure as Code (IaC) experience required
+- Terraform experience required
+`;
+    const reqs = extractAtomicRequirements(jd);
+    const pool = buildEvidencePoolFromMasterProfile(profile);
+    const evals = evaluateRequirementsDeterministically(reqs, pool, '2026-12-30');
+
+    expect(
+      evals.find((e) => e.description === 'Infrastructure as Code (IaC)')?.status,
+    ).toBe('fully_supported');
+    // Distinct sibling tool: AWS CDK does NOT falsely prove Terraform in strict mode
+    expect(evals.find((e) => e.description === 'Terraform')?.status).toBe('not_evidenced');
+  });
+
+  it('handles non-tech postings (healthcare) cleanly: keeps real credentials and moves soft traits to unscoredContext', () => {
+    const nursingJd = `
+What We're Looking For
+- Active RN license required
+- Epic EHR experience required
+- Growth mindset: Thrives when learning new clinical protocols quickly.
+- Strong communication: Able to provide and receive feedback effectively.
+Nice to Haves
+- ACLS certification preferred
+`;
+    const { requirements, unscoredContext } = extractJobRequirementsWithContext(nursingJd);
+    expect(requirements.some((r) => r.constraints.requiredCredentialNames.includes('Registered Nurse (RN)'))).toBe(true);
+    expect(requirements.some((r) => r.constraints.requiredSkillKeys.includes('epic_ehr'))).toBe(true);
+    expect(requirements.some((r) => r.constraints.requiredCredentialNames.includes('ACLS'))).toBe(true);
+    expect(requirements.some((r) => /growth mindset|strong communication/i.test(r.normalizedDescription))).toBe(false);
+    expect(unscoredContext.some((c) => /growth mindset/i.test(c.label))).toBe(true);
+    expect(unscoredContext.some((c) => /strong communication/i.test(c.label))).toBe(true);
+  });
+
+  it('preserves real skills on mixed soft-trait bullets instead of dropping them', () => {
+    const jd = `
+Requirements:
+- Self-starter with strong Python and AWS experience
+- Deliver critical patient care in a fast-paced 24-bed ICU unit
+`;
+    const { requirements } = extractJobRequirementsWithContext(jd);
+    const keys = new Set(requirements.flatMap((r) => r.constraints.requiredSkillKeys));
+    expect(keys.has('python')).toBe(true);
+    expect(keys.has('aws')).toBe(true);
+    expect(keys.has('icu_care')).toBe(true);
   });
 });

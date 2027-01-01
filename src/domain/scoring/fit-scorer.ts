@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { JobSnapshot, RequirementCategory } from '../job/schemas';
+import type { JobSnapshot, RequirementCategory, UnscoredJobContextItem } from '../job/schemas';
 import type { JobPreferences, MasterProfile, SeniorityLevel } from '../profile/schemas';
 import type { ResumeRecord } from '../resume/schemas';
 import {
@@ -120,6 +120,7 @@ export interface JobFitAnalysisReport {
   eligibility: EligibilityEvaluation;
   resumeImprovementSuggestions: string[];
   skillsToLearn: string[];
+  unscoredContext?: UnscoredJobContextItem[];
   limitations: string[];
 }
 
@@ -807,6 +808,7 @@ export function analyzeJobFit(params: {
     eligibility,
     resumeImprovementSuggestions,
     skillsToLearn,
+    unscoredContext: params.job.unscoredContext ?? [],
     limitations,
   };
 }

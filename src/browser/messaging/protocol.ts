@@ -249,6 +249,15 @@ export const AICheckAvailabilityMessageSchema = EnvelopeBaseSchema.extend({
   payload: z.object({}).default({}),
 });
 
+export const AIExtractRequirementsMessageSchema = EnvelopeBaseSchema.extend({
+  type: z.literal('AI_EXTRACT_REQUIREMENTS'),
+  payload: z.object({
+    jobTitle: z.string().max(200).optional(),
+    company: z.string().max(200).optional(),
+    rawDescription: z.string().min(20).max(16_000),
+  }),
+});
+
 export const AIEvaluateRequirementsMessageSchema = EnvelopeBaseSchema.extend({
   type: z.literal('AI_EVALUATE_REQUIREMENTS'),
   payload: z.object({
@@ -302,6 +311,7 @@ export const RuntimeMessageSchema = z.discriminatedUnion('type', [
   VaultUnlockMessageSchema,
   VaultLockMessageSchema,
   AICheckAvailabilityMessageSchema,
+  AIExtractRequirementsMessageSchema,
   AIEvaluateRequirementsMessageSchema,
   AIClassifyFieldsMessageSchema,
   AIDraftAnswerMessageSchema,

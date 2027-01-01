@@ -8,7 +8,7 @@ Major AI providers discourage storing long-lived API keys inside browser environ
 
 - Your cloud API key never enters Chrome storage or IndexedDB.
 - The extension authenticates to `http://127.0.0.1:43117` using a dedicated local bearer token.
-- The server binds strictly to `127.0.0.1`, enforces exact `Host` and `Origin: chrome-extension://<your-extension-id>` checks, verifies the bearer token with constant-time comparison, exposes only 4 narrow JobFit endpoints, and never logs prompts, resumes, or credentials.
+- The server binds strictly to `127.0.0.1`, enforces exact `Host` and `Origin: chrome-extension://<your-extension-id>` checks, verifies the bearer token with constant-time comparison, exposes only 5 narrow JobFit endpoints (`/v1/health`, `/v1/extract-requirements`, `/v1/evaluate-requirements`, `/v1/classify-fields`, `/v1/draft-answer`), and never logs prompts, resumes, or credentials.
 
 ## Quick Start
 

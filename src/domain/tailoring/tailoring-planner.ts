@@ -215,7 +215,7 @@ export function buildGroundedTailoringPlan(
     if (resEv.category === 'eligibility') continue;
     const candEv = candidateById.get(resEv.requirementId);
     const req = reqById.get(resEv.requirementId);
-    const priority: RequirementPriority = req?.priority ?? 'unspecified';
+    const priority: RequirementPriority = req?.priority ?? resEv.priority ?? 'unspecified';
     const requirementText = req?.normalizedDescription ?? resEv.description;
     const isSoftSkill = SOFT_SKILL_OR_NON_ACTIONABLE_RE.test(requirementText);
 
@@ -369,8 +369,8 @@ export function buildOfflineCoverLetterOutline(
 
   // Sort by requirement priority so required qualifications always surface first within the 5-item cap.
   evals.sort((a, b) => {
-    const pA = PRIORITY_RANK[reqById.get(a.requirementId)?.priority ?? 'unspecified'];
-    const pB = PRIORITY_RANK[reqById.get(b.requirementId)?.priority ?? 'unspecified'];
+    const pA = PRIORITY_RANK[reqById.get(a.requirementId)?.priority ?? a.priority ?? 'unspecified'];
+    const pB = PRIORITY_RANK[reqById.get(b.requirementId)?.priority ?? b.priority ?? 'unspecified'];
     return pA - pB;
   });
 

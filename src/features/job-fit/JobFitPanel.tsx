@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AIProviderConfig } from '../../ai/schemas';
 import {
+  clearAIExtractionCache,
   draftGroundedApplicationAnswer,
   runLevel3JobFitAnalysis,
   saveAIConfig,
@@ -484,6 +485,7 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
   const [scoreView, setScoreView] = useState<'resume' | 'candidate'>('resume');
   const [evidenceFilter, setEvidenceFilter] = useState<EvidenceFilter>('all');
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [showUnscoredContext, setShowUnscoredContext] = useState(false);
   const [showRangeInfo, setShowRangeInfo] = useState(false);
   const [showMetaFooter, setShowMetaFooter] = useState(false);
 
@@ -616,6 +618,7 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
       setAiNotice(null);
       setEvidenceFilter('all');
       setExpandedIds(new Set());
+      setShowUnscoredContext(false);
       const res = await runLocalJobFitAnalysis(targetJob, resumeIdOverride);
       if (!mountedRef.current || !vaultUnlockedRef.current || evalGenRef.current !== gen) {
         return;
@@ -674,6 +677,8 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
       setDraftError(null);
       setEvidenceFilter('all');
       setExpandedIds(new Set());
+      setShowUnscoredContext(false);
+      clearAIExtractionCache();
       return;
     }
 
@@ -1904,6 +1909,62 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
                             );
                           })}
                         </div>
+                      )}
+
+                      {(report.unscoredContext?.length ?? 0) > 0 && (
+                        <section
+                          aria-label="Unscored context and soft signals"
+                          className="jf-group mt-1"
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={showUnscoredContext}
+                            onClick={() => setShowUnscoredContext((v) => !v)}
+                            className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--jf-surface-subtle)]"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold">
+                                Unscored Context &amp; Soft Signals ({report.unscoredContext!.length})
+                              </div>
+                              <div className="jf-muted truncate text-xs">
+                                Not counted in Fit % — useful for interviews &amp; cover letters
+                              </div>
+                            </div>
+                            {showUnscoredContext ? (
+                              <ChevronDownIcon className="jf-muted h-3.5 w-3.5 shrink-0" />
+                            ) : (
+                              <ChevronRightIcon className="jf-muted h-3.5 w-3.5 shrink-0" />
+                            )}
+                          </button>
+
+                          {showUnscoredContext && (
+                            <div className="divide-y jf-divider border-t jf-divider">
+                              {report.unscoredContext!.map((item) => {
+                                const kindLabel =
+                                  item.kind === 'soft_signal'
+                                    ? 'Soft signal'
+                                    : item.kind === 'role_duty'
+                                      ? 'Role duty'
+                                      : 'Routine practice';
+                                return (
+                                  <div key={item.id} className="px-3.5 py-2.5 text-xs leading-relaxed">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className="rounded-full bg-[var(--jf-surface-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--jf-fg-muted)]">
+                                        {kindLabel}
+                                      </span>
+                                      <span className="font-medium">{item.label}</span>
+                                    </div>
+                                    <p className="jf-muted mt-1">{item.reason}</p>
+                                    {item.sourceText.trim().toLowerCase() !==
+                                      item.label.trim().toLowerCase() && (
+                                      <p className="jf-muted mt-0.5 italic">{item.sourceText}</p>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </section>
                       )}
                     </section>
                   );

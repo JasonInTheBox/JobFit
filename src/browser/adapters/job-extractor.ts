@@ -1,6 +1,6 @@
 import {
-  extractAtomicRequirements,
   extractJobMetadataHints,
+  extractJobRequirementsWithContext,
 } from '../../domain/job/requirement-extractor';
 import type { JobSnapshot } from '../../domain/job/schemas';
 import { collectVisibleText, extractVisiblePageSnapshot } from '../dom/extract-page-text';
@@ -58,6 +58,7 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       warnings.push('Selected text exceeded 50,000 characters and was truncated.');
     }
     const hints = extractJobMetadataHints(capped.text, visible.title);
+    const extracted = extractJobRequirementsWithContext(capped.text);
     return {
       schemaVersion: 1,
       id: `job_${crypto.randomUUID().slice(0, 10)}`,
@@ -72,7 +73,8 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       applyByDate: hints.applyByDate,
       compensation: hints.compensation,
       rawDescription: capped.text,
-      requirements: extractAtomicRequirements(capped.text),
+      requirements: extracted.requirements,
+      unscoredContext: extracted.unscoredContext,
       extractionWarnings: warnings,
       extractedAt: now,
     };
@@ -90,6 +92,7 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       ? `${adapter.metadataHintsText}\n${capped.text}`
       : capped.text;
     const hints = extractJobMetadataHints(hintSource, jsonLd.title ?? visible.title);
+    const extracted = extractJobRequirementsWithContext(capped.text);
     return {
       schemaVersion: 1,
       id: `job_${crypto.randomUUID().slice(0, 10)}`,
@@ -112,7 +115,8 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       applyByDate: jsonLd.applyByDate ?? hints.applyByDate,
       compensation: jsonLd.compensation ?? hints.compensation,
       rawDescription: capped.text,
-      requirements: extractAtomicRequirements(capped.text),
+      requirements: extracted.requirements,
+      unscoredContext: extracted.unscoredContext,
       extractionWarnings: warnings,
       extractedAt: now,
     };
@@ -127,6 +131,7 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       ? `${adapter.metadataHintsText}\n${capped.text}`
       : capped.text;
     const hints = extractJobMetadataHints(hintSource, adapter.title ?? visible.title);
+    const extracted = extractJobRequirementsWithContext(capped.text);
     return {
       schemaVersion: 1,
       id: `job_${crypto.randomUUID().slice(0, 10)}`,
@@ -143,7 +148,8 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
       applyByDate: jsonLd?.applyByDate ?? hints.applyByDate,
       compensation: jsonLd?.compensation ?? hints.compensation,
       rawDescription: capped.text,
-      requirements: extractAtomicRequirements(capped.text),
+      requirements: extracted.requirements,
+      unscoredContext: extracted.unscoredContext,
       extractionWarnings: warnings,
       extractedAt: now,
     };
@@ -166,6 +172,7 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
   }
 
   const hints = extractJobMetadataHints(capped.text, jsonLd?.title ?? visible.title);
+  const extracted = extractJobRequirementsWithContext(capped.text);
   return {
     schemaVersion: 1,
     id: `job_${crypto.randomUUID().slice(0, 10)}`,
@@ -182,7 +189,8 @@ export function extractJobSnapshotFromDocument(doc: Document = document): JobSna
     applyByDate: jsonLd?.applyByDate ?? hints.applyByDate,
     compensation: jsonLd?.compensation ?? hints.compensation,
     rawDescription: capped.text,
-    requirements: extractAtomicRequirements(capped.text),
+    requirements: extracted.requirements,
+    unscoredContext: extracted.unscoredContext,
     extractionWarnings: warnings,
     extractedAt: now,
   };

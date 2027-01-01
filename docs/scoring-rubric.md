@@ -50,12 +50,17 @@ export interface RequirementEvaluation {
 - Computes cosine similarity between each `AtomicRequirement` and candidate evidence records.
 - **Role of Semantic Similarity:** Retrieves top-$k$ candidate evidence above a configurable threshold. Semantic similarity alone yields at most `partially_supported` (or feeds Level 3 LLM verification) — it NEVER automatically marks a strict technical/credential requirement as `fully_supported`.
 
-### Level 3 — Optional LLM Evaluation (Phase 5, Opt-In)
+### Level 3 — Optional LLM Extraction & Evaluation (Phase 5, Opt-In)
 
-- Receives ONLY the atomic requirements and the top retrieved evidence records (contact PII stripped).
+- **Dual-Path Extraction & Deterministic Floor:** When Level 3 AI is enabled, JobFit runs an optional, cached (`providerId | model | descriptionHash`, cleared on vault lock) structured extraction pass (`/v1/extract-requirements` on the Local Companion, or equivalent provider prompt) on the sanitized JD inside `<UNTRUSTED_JOB_METADATA>` / `<UNTRUSTED_JOB_DESCRIPTION>`.
+  - Both `sourceQuote` and `description` are verified against the JD via whole-token / canonical-skill grounding; ungrounded constraints (`minYearsExperience`, `requiredDegreeLevel`) are stripped and eligibility items are rejected.
+  - Sensitive eligibility checks remain **100% deterministic**. Structured deterministic constraints (degrees, credentials, years, canonical skills) are preserved (with `required_skills` taking precedence over `preferred_qualifications`), while noisy deterministic open-vocab guesses are replaced by clean AI-extracted domain items.
+  - Concrete structured requirements already deterministically `fully_supported` stay locked (`method: 'deterministic'`) and are **not** re-sent to the LLM.
+  - If extraction fails or returns invalid JSON, JobFit transparently falls back to the hardened deterministic extractor and never reports `llm_assisted` if zero AI calls succeeded.
+- **Evaluation:** Receives ONLY the unmatched/partial/conceptual atomic requirements and the top retrieved evidence records (contact PII stripped).
 - Returns Zod-validated JSON containing `requirementId`, `status`, `supportingEvidenceIds`, `explanation`, and `limitations`.
 - **Anti-Fabrication Guard:** Unknown or duplicate `requirementId`s are rejected. Any `supportingEvidenceId` not present in the supplied evidence list is stripped; if a `fully_supported` **or** `partially_supported` claim has zero valid evidence IDs left, it is downgraded to `unknown` with a validation warning.
-- **Non-Requirement Safeguard (`not_applicable`):** The LLM may classify stray unstructured employer boilerplate (benefits, hiring steps, EEO statements, post-hire onboarding goals) as `not_applicable` to exclude it from scoring; `not_applicable` is rejected on concrete structured requirements (skills, degrees, years, credentials) so prompt injection can never erase real gaps.
+- **Non-Requirement & Unscored Context Safeguard (`not_applicable` / `unscoredContext`):** Both deterministic extraction and Level 3 AI route unverifiable soft traits/values (`soft_signal`), company-specific future duties (`role_duty`), and routine universal workplace practices (`routine_practice`) into `unscoredContext` (excluded from numerical scoring and displayed in a collapsed-by-default disclosure). `not_applicable` is also permitted on unstructured narrative boilerplate (benefits, hiring steps, EEO statements, post-hire onboarding goals) and rejected on concrete structured requirements so prompt injection can never erase real gaps.
 
 ---
 

@@ -40,6 +40,9 @@ export interface AIRouterHandlers {
   checkAvailability: () => Promise<
     { ok: true; data: unknown } | { ok: false; error: ExtensionError }
   >;
+  extractRequirements?: (
+    payload: Extract<RuntimeMessage, { type: 'AI_EXTRACT_REQUIREMENTS' }>['payload'],
+  ) => Promise<{ ok: true; data: unknown } | { ok: false; error: ExtensionError }>;
   evaluateRequirements: (
     payload: Extract<RuntimeMessage, { type: 'AI_EVALUATE_REQUIREMENTS' }>['payload'],
   ) => Promise<{ ok: true; data: unknown } | { ok: false; error: ExtensionError }>;
@@ -388,6 +391,19 @@ export async function handleTrustedRuntimeMessage(
         });
       }
       const res = await deps.ai.checkAvailability();
+      if (!res.ok) return createErrorResponse(message.requestId, res.error);
+      return createSuccessResponse(message.requestId, res.data);
+    }
+
+    case 'AI_EXTRACT_REQUIREMENTS': {
+      if (!deps.ai?.extractRequirements) {
+        return createErrorResponse(message.requestId, {
+          code: 'AI_UNAVAILABLE',
+          message: 'AI requirement extraction handler is not configured.',
+          recoverable: true,
+        });
+      }
+      const res = await deps.ai.extractRequirements(message.payload);
       if (!res.ok) return createErrorResponse(message.requestId, res.error);
       return createSuccessResponse(message.requestId, res.data);
     }

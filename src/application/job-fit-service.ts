@@ -2,8 +2,8 @@ import { localSubwordEmbeddingProvider } from '../ai/embeddings/local-subword-em
 import { requestJobSnapshot } from '../browser/messaging/client';
 import type { ExtensionError } from '../browser/messaging/protocol';
 import {
-  extractAtomicRequirements,
   extractJobMetadataHints,
+  extractJobRequirementsWithContext,
 } from '../domain/job/requirement-extractor';
 import type { JobSnapshot } from '../domain/job/schemas';
 import {
@@ -167,6 +167,7 @@ export function buildManualJobSnapshot(input: {
 }): JobSnapshot {
   const now = new Date().toISOString();
   const hints = extractJobMetadataHints(input.rawDescription, input.title);
+  const extracted = extractJobRequirementsWithContext(input.rawDescription);
   return {
     schemaVersion: 1,
     id: input.existing?.id ?? `job_${crypto.randomUUID().slice(0, 10)}`,
@@ -183,7 +184,8 @@ export function buildManualJobSnapshot(input: {
     applyByDate: hints.applyByDate ?? input.existing?.applyByDate,
     compensation: hints.compensation ?? input.existing?.compensation,
     rawDescription: input.rawDescription,
-    requirements: extractAtomicRequirements(input.rawDescription),
+    requirements: extracted.requirements,
+    unscoredContext: extracted.unscoredContext,
     extractionWarnings: [],
     extractedAt: now,
   };
@@ -396,6 +398,7 @@ export async function runLocalJobFitAnalysis(
         eligibility: evaluateEligibility(job, preferences),
         resumeImprovementSuggestions,
         skillsToLearn,
+        unscoredContext: job.unscoredContext ?? [],
         limitations,
       },
     };

@@ -3,11 +3,13 @@ import {
   buildAnswerDraftPrompt,
   buildFieldClassificationPrompt,
   buildRequirementEvaluationPrompt,
+  buildRequirementExtractionPrompt,
 } from '../prompts/builders';
 import type {
   AIClassifyFieldsInput,
   AIDraftAnswerInput,
   AIEvaluateRequirementsInput,
+  AIExtractRequirementsInput,
   AIProvider,
   AIProviderRuntimeContext,
 } from '../provider-interface';
@@ -16,10 +18,12 @@ import {
   AIAnswerDraftResponseSchema,
   AIFieldClassificationResponseSchema,
   AIRequirementEvaluationResponseSchema,
+  AIRequirementExtractionResponseSchema,
   type AIAnswerDraftResponse,
   type AIAvailabilityResult,
   type AIFieldClassificationResponse,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../schemas';
 import {
   AIProviderError,
@@ -115,6 +119,7 @@ export const openaiDirectProvider: AIProvider = {
   capabilities: {
     runsLocallyOnDevice: false,
     requiresCredential: true,
+    supportsRequirementExtraction: true,
     supportsRequirementEvaluation: true,
     supportsFieldClassification: true,
     supportsAnswerDrafting: true,
@@ -158,6 +163,19 @@ export const openaiDirectProvider: AIProvider = {
         message: err instanceof Error ? err.message : 'Failed to connect to OpenAI API.',
       };
     }
+  },
+
+  async extractRequirements(
+    input: AIExtractRequirementsInput,
+    ctx: AIProviderRuntimeContext,
+  ): Promise<AIRequirementExtractionResponse> {
+    const prompt = buildRequirementExtractionPrompt(input);
+    const json = await callOpenAIJson(prompt.systemInstruction, prompt.userPrompt, ctx, 4096);
+    const parsed = AIRequirementExtractionResponseSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new AIProviderError('OpenAI returned an invalid requirement extraction schema.');
+    }
+    return parsed.data;
   },
 
   async evaluateRequirements(

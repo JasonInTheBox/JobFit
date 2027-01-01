@@ -572,4 +572,54 @@ describe('AI provider adapters (mocked)', () => {
     expect(isPrivateOrInternalHost('fc-gateway.example.com')).toBe(false);
     expect(isPrivateOrInternalHost('openrouter.ai')).toBe(false);
   });
+
+  it('extractRequirements posts to /v1/extract-requirements on LocalCompanionProvider and validates schema', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            requirements: [
+              {
+                category: 'required_skills',
+                priority: 'required',
+                description: 'Python',
+                sourceQuote: 'Significant experience in Python',
+              },
+            ],
+            unscoredContext: [
+              {
+                kind: 'soft_signal',
+                label: 'Learning velocity',
+                reason: 'Cannot be measured from a resume.',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const extracted = await localCompanionProvider.extractRequirements!(
+      {
+        jobTitle: 'Software Engineer',
+        company: 'Vals AI',
+        rawDescription: 'Significant experience in Python. Learning velocity matters.',
+      },
+      {
+        config: {
+          ...baseConfig,
+          providerId: 'local_companion',
+          endpointUrl: 'http://127.0.0.1:43117',
+          model: 'gemini-2.5-flash',
+        },
+        credential: 'companion-token-1234567890abcdef',
+      },
+    );
+
+    const [calledUrl, calledInit] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(calledUrl).toBe('http://127.0.0.1:43117/v1/extract-requirements');
+    expect(calledInit.method).toBe('POST');
+    expect(extracted.requirements).toHaveLength(1);
+    expect(extracted.unscoredContext).toHaveLength(1);
+  });
 });

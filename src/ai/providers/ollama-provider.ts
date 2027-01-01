@@ -3,11 +3,13 @@ import {
   buildAnswerDraftPrompt,
   buildFieldClassificationPrompt,
   buildRequirementEvaluationPrompt,
+  buildRequirementExtractionPrompt,
 } from '../prompts/builders';
 import type {
   AIClassifyFieldsInput,
   AIDraftAnswerInput,
   AIEvaluateRequirementsInput,
+  AIExtractRequirementsInput,
   AIProvider,
   AIProviderRuntimeContext,
 } from '../provider-interface';
@@ -16,10 +18,12 @@ import {
   AIAnswerDraftResponseSchema,
   AIFieldClassificationResponseSchema,
   AIRequirementEvaluationResponseSchema,
+  AIRequirementExtractionResponseSchema,
   type AIAnswerDraftResponse,
   type AIAvailabilityResult,
   type AIFieldClassificationResponse,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../schemas';
 import {
   AIProviderError,
@@ -119,6 +123,7 @@ export const ollamaLocalProvider: AIProvider = {
   capabilities: {
     runsLocallyOnDevice: false,
     requiresCredential: false,
+    supportsRequirementExtraction: true,
     supportsRequirementEvaluation: true,
     supportsFieldClassification: true,
     supportsAnswerDrafting: true,
@@ -172,6 +177,19 @@ export const ollamaLocalProvider: AIProvider = {
             : 'Failed to reach local Ollama server.',
       };
     }
+  },
+
+  async extractRequirements(
+    input: AIExtractRequirementsInput,
+    ctx: AIProviderRuntimeContext,
+  ): Promise<AIRequirementExtractionResponse> {
+    const prompt = buildRequirementExtractionPrompt(input);
+    const json = await callOllamaJson(prompt.systemInstruction, prompt.userPrompt, ctx, 4096);
+    const parsed = AIRequirementExtractionResponseSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new AIProviderError('Ollama returned an invalid requirement extraction schema.');
+    }
+    return parsed.data;
   },
 
   async evaluateRequirements(

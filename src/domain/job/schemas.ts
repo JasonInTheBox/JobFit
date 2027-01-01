@@ -17,6 +17,18 @@ export const RequirementCategorySchema = z.enum([
 ]);
 export type RequirementCategory = z.infer<typeof RequirementCategorySchema>;
 
+export const UnscoredContextKindSchema = z.enum(['soft_signal', 'role_duty', 'routine_practice']);
+export type UnscoredContextKind = z.infer<typeof UnscoredContextKindSchema>;
+
+export const UnscoredJobContextItemSchema = z.object({
+  id: NonEmptyStringSchema,
+  kind: UnscoredContextKindSchema,
+  label: NonEmptyStringSchema,
+  sourceText: NonEmptyStringSchema,
+  reason: NonEmptyStringSchema,
+});
+export type UnscoredJobContextItem = z.infer<typeof UnscoredJobContextItemSchema>;
+
 export const RequirementPrioritySchema = z.enum(['required', 'preferred', 'unspecified']);
 export type RequirementPriority = z.infer<typeof RequirementPrioritySchema>;
 
@@ -112,6 +124,7 @@ export const JobSnapshotSchema = z.object({
   compensation: JobCompensationSchema.optional(),
   rawDescription: z.string(),
   requirements: z.array(AtomicRequirementSchema).default([]),
+  unscoredContext: z.array(UnscoredJobContextItemSchema).optional(),
   extractionWarnings: z.array(z.string()).default([]),
   extractedAt: IsoTimestampSchema,
 });

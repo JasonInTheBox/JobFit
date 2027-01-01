@@ -74,7 +74,7 @@ JobFit supports four connection tiers in order of privacy and credential safety:
 When implemented in Phase 5, the optional open-source local companion service MUST enforce:
 
 1. **Loopback-only binding & DNS Rebinding Defense:** Binds strictly to `127.0.0.1` (never `0.0.0.0`) and validates the `Host` header against an exact allowlist (`127.0.0.1:<port>` only).
-2. **Narrowly scoped API:** Exposes only structured task endpoints (`POST /v1/health`, `POST /v1/evaluate-requirements`, `POST /v1/classify-fields`, `POST /v1/draft-answer`) — NEVER an open HTTP proxy.
+2. **Narrowly scoped API:** Exposes only structured task endpoints (`POST /v1/health`, `POST /v1/extract-requirements`, `POST /v1/evaluate-requirements`, `POST /v1/classify-fields`, `POST /v1/draft-answer`) — NEVER an open HTTP proxy.
 3. **Strict Origin, Content-Type & Token Authentication:** Validates exact `Origin: chrome-extension://<configured-extension-id>` (never `*` or `chrome-extension://*`), rejects non-`application/json` `Content-Type` (defending against simple-request CSRF), and validates `Authorization: Bearer <token>` using constant-time comparison (`crypto.timingSafeEqual`). The extension stores the companion bearer token exclusively inside the encrypted local vault (non-exported credential store).
 4. **Payload Minimization & No Sensitive Logging:** Rejects oversized payloads, validates schemas strictly, and logs only non-sensitive metadata (status code, latency, token counts) — never prompts, resumes, or API keys.
 5. **No Silent Fallback:** If the configured provider or gateway fails, returns an explicit error to the extension and lets the user continue in deterministic mode.

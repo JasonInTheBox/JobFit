@@ -185,6 +185,29 @@ export function createBackgroundAIHandlers(): AIRouterHandlers {
       }
     },
 
+    async extractRequirements(payload) {
+      const prepared = await prepareExecutionContext(true);
+      if (!prepared.ok) return prepared;
+      const provider = resolveAIProvider(prepared.config.providerId);
+      if (!provider || !provider.extractRequirements) {
+        return {
+          ok: false,
+          error: {
+            code: 'AI_UNAVAILABLE',
+            message: 'Selected AI provider does not support requirement extraction.',
+            recoverable: true,
+          },
+        };
+      }
+
+      try {
+        const result = await provider.extractRequirements(payload, prepared.ctx);
+        return { ok: true, data: result };
+      } catch (err) {
+        return { ok: false, error: mapProviderError(err) };
+      }
+    },
+
     async evaluateRequirements(payload) {
       const prepared = await prepareExecutionContext(true);
       if (!prepared.ok) return prepared;

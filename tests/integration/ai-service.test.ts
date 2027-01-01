@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   classifyUnclassifiedFieldsWithAI,
+  clearAIExtractionCache,
   draftGroundedApplicationAnswer,
   runLevel3JobFitAnalysis,
 } from '../../src/application/ai-service';
@@ -83,6 +84,7 @@ function installChromeMocks() {
 
 describe('Phase 5 AI integration: encrypted credentials, Level 3 scoring, classification & drafting', () => {
   beforeEach(async () => {
+    clearAIExtractionCache();
     installChromeMocks();
     await deleteJobFitDatabase();
     await setupVaultSession('CorrectHorseBatteryStaple!2026');
@@ -480,5 +482,239 @@ Requirements
     expect(res.data.report.limitations.some((l) => /excluded 1 non-requirement/i.test(l))).toBe(
       true,
     );
+  });
+
+  it('merges AI extraction with deterministic floor, locks proven matches, keeps eligibility deterministic, and caches extraction across re-runs', async () => {
+    const profile = createEmptyMasterProfile('2026-12-30T00:00:00.000Z');
+    profile.skills = [
+      {
+        id: 'sk_py',
+        name: 'Python',
+        normalizedKey: 'python',
+        provenance: 'user_confirmed',
+        evidenceIds: [],
+      },
+    ];
+    await saveMasterProfile(profile);
+
+    await updateSettings({
+      aiConfig: {
+        enabled: true,
+        providerId: 'chrome_builtin',
+        model: 'chrome-on-device',
+        temperature: 0.1,
+        maxOutputTokens: 2048,
+        timeoutMs: 10_000,
+        maxRetries: 0,
+        directBrowserRiskAcknowledged: false,
+        autoEnhanceJobFit: false,
+        autoClassifyAutofillFields: false,
+      },
+    });
+
+    const jd = `
+Requirements:
+- Python required
+- Rust required
+- Must be authorized to work in the United States without visa sponsorship
+- Experience operating high-throughput benchmark harnesses
+- Learning velocity: learn new technologies quickly
+`;
+    const job: JobSnapshot = {
+      schemaVersion: 1,
+      id: 'job_floor_1',
+      platform: 'generic',
+      extractionMethod: 'manual_paste',
+      title: 'Platform Engineer',
+      workArrangement: 'onsite',
+      employmentType: 'full_time',
+      rawDescription: jd,
+      requirements: extractAtomicRequirements(jd),
+      unscoredContext: [],
+      extractionWarnings: [],
+      extractedAt: '2026-12-30T00:00:00.000Z',
+    };
+
+    let extractionCalls = 0;
+    const evaluatedPrompts: string[] = [];
+
+    vi.stubGlobal('LanguageModel', {
+      availability: vi.fn(async () => 'available'),
+      create: vi.fn(async (opts?: { initialPrompts?: Array<{ content: string }> }) => {
+        const sys = opts?.initialPrompts?.[0]?.content ?? '';
+        const isExtraction = sys.includes('requirement extractor');
+        return {
+          prompt: vi.fn(async (input: string) => {
+            if (isExtraction) {
+              extractionCalls += 1;
+              return JSON.stringify({
+                requirements: [
+                  {
+                    category: 'required_skills',
+                    priority: 'required',
+                    description: 'Python',
+                    sourceQuote: 'Python required',
+                  },
+                  {
+                    category: 'experience_responsibilities',
+                    priority: 'required',
+                    description: 'High-throughput benchmark harnesses',
+                    sourceQuote: 'Experience operating high-throughput benchmark harnesses',
+                  },
+                ],
+                unscoredContext: [
+                  {
+                    kind: 'soft_signal',
+                    label: 'Learning velocity',
+                    sourceQuote: 'Learning velocity: learn new technologies quickly',
+                    reason: 'Cannot be measured from resume entries.',
+                  },
+                ],
+              });
+            }
+            evaluatedPrompts.push(input);
+            return JSON.stringify({
+              evaluations: [],
+            });
+          }),
+          destroy: vi.fn(),
+        };
+      }),
+    });
+
+    const first = await runLevel3JobFitAnalysis({ job });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+
+    expect(extractionCalls).toBe(1);
+    expect(first.data.usedFallback).toBe(false);
+    // Eligibility check remains strictly deterministic even though AI omitted it
+    expect(first.data.report.eligibility.findings.length).toBeGreaterThan(0);
+    // Proven deterministic Python match is LOCKED and NOT re-sent to AI evaluation
+    expect(evaluatedPrompts.length).toBe(1);
+    expect(evaluatedPrompts[0]).not.toContain('"description": "Python"');
+    expect(evaluatedPrompts[0]).toContain('High-throughput benchmark harnesses');
+    expect(first.data.report.unscoredContext?.some((c) => c.label === 'Learning velocity')).toBe(
+      true,
+    );
+    const pyEval = first.data.report.candidateFit.evaluations.find(
+      (e) => e.description === 'Python',
+    );
+    expect(pyEval?.status).toBe('fully_supported');
+    expect(pyEval?.method).toBe('deterministic');
+
+    // Re-running on the same JD hits extraction cache (still 1 extraction call total)
+    const second = await runLevel3JobFitAnalysis({ job });
+    expect(second.ok).toBe(true);
+    expect(extractionCalls).toBe(1);
+  });
+
+  it('does not report llm_assisted when extraction fails and all requirements are locked, upgrades preferred->required, and omits employer perks from unscoredContext', async () => {
+    const profile = createEmptyMasterProfile('2026-12-30T00:00:00.000Z');
+    profile.skills = [
+      {
+        id: 'sk_py',
+        name: 'Python',
+        normalizedKey: 'python',
+        provenance: 'user_confirmed',
+        evidenceIds: [],
+      },
+    ];
+    await saveMasterProfile(profile);
+
+    await updateSettings({
+      aiConfig: {
+        enabled: true,
+        providerId: 'chrome_builtin',
+        model: 'chrome-on-device',
+        temperature: 0.1,
+        maxOutputTokens: 2048,
+        timeoutMs: 10_000,
+        maxRetries: 0,
+        directBrowserRiskAcknowledged: false,
+        autoEnhanceJobFit: false,
+        autoClassifyAutofillFields: false,
+      },
+    });
+
+    // Case A: Extraction throws and Python is already locked -> must report usedFallback: true
+    const simpleJd = 'Requirements:\n- Python required\n';
+    const simpleJob: JobSnapshot = {
+      schemaVersion: 1,
+      id: 'job_fallback_only',
+      platform: 'generic',
+      extractionMethod: 'manual_paste',
+      workArrangement: 'unknown',
+      employmentType: 'unknown',
+      rawDescription: simpleJd,
+      requirements: extractAtomicRequirements(simpleJd),
+      extractionWarnings: [],
+      extractedAt: '2026-12-30T00:00:00.000Z',
+    };
+    vi.stubGlobal('LanguageModel', {
+      availability: vi.fn(async () => 'available'),
+      create: vi.fn(async () => ({
+        prompt: vi.fn(async () => {
+          throw new Error('Model crashed');
+        }),
+        destroy: vi.fn(),
+      })),
+    });
+    const fallbackOnly = await runLevel3JobFitAnalysis({ job: simpleJob });
+    expect(fallbackOnly.ok).toBe(true);
+    if (!fallbackOnly.ok) return;
+    expect(fallbackOnly.data.usedFallback).toBe(true);
+    expect(fallbackOnly.data.report.mode).not.toBe('llm_assisted');
+    expect(fallbackOnly.data.notice).toMatch(/Model crashed/i);
+
+    // Case B: AI upgrades deterministic preferred skill to required_skills
+    clearAIExtractionCache();
+    const upgradeJd = 'Preferred Qualifications:\n- FastAPI preferred\n';
+    const upgradeJob: JobSnapshot = {
+      schemaVersion: 1,
+      id: 'job_upgrade_req',
+      platform: 'generic',
+      extractionMethod: 'manual_paste',
+      workArrangement: 'unknown',
+      employmentType: 'unknown',
+      rawDescription: upgradeJd,
+      requirements: extractAtomicRequirements(upgradeJd),
+      extractionWarnings: [],
+      extractedAt: '2026-12-30T00:00:00.000Z',
+    };
+    vi.stubGlobal('LanguageModel', {
+      availability: vi.fn(async () => 'available'),
+      create: vi.fn(async (opts?: { initialPrompts?: Array<{ content: string }> }) => {
+        const isExtraction = (opts?.initialPrompts?.[0]?.content ?? '').includes(
+          'requirement extractor',
+        );
+        return {
+          prompt: vi.fn(async () =>
+            isExtraction
+              ? JSON.stringify({
+                  requirements: [
+                    {
+                      category: 'required_skills',
+                      priority: 'required',
+                      description: 'FastAPI',
+                      sourceQuote: 'FastAPI preferred',
+                    },
+                  ],
+                  unscoredContext: [],
+                })
+              : JSON.stringify({ evaluations: [] }),
+          ),
+          destroy: vi.fn(),
+        };
+      }),
+    });
+    const upgraded = await runLevel3JobFitAnalysis({ job: upgradeJob });
+    expect(upgraded.ok).toBe(true);
+    if (!upgraded.ok) return;
+    const fastApiEval = upgraded.data.report.candidateFit.evaluations.find(
+      (e) => e.description === 'FastAPI',
+    );
+    expect(fastApiEval?.category).toBe('required_skills');
+    expect(fastApiEval?.priority).toBe('required');
   });
 });

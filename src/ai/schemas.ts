@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CanonicalProfileFieldSchema } from '../domain/autofill/types';
+import { DegreeLevelSchema } from '../domain/profile/schemas';
 
 export const AIProviderIdSchema = z.enum([
   'disabled',
@@ -268,6 +269,39 @@ export const AIRequirementEvaluationResponseSchema = z.object({
   evaluations: z.array(AIRequirementEvaluationItemSchema).max(100),
 });
 export type AIRequirementEvaluationResponse = z.infer<typeof AIRequirementEvaluationResponseSchema>;
+
+export const AIExtractedRequirementCategorySchema = z.enum([
+  'required_skills',
+  'experience_responsibilities',
+  'preferred_qualifications',
+  'education_certifications',
+  'other_required',
+]);
+export type AIExtractedRequirementCategory = z.infer<typeof AIExtractedRequirementCategorySchema>;
+
+export const AIExtractedRequirementItemSchema = z.object({
+  category: AIExtractedRequirementCategorySchema,
+  priority: z.enum(['required', 'preferred']).default('required'),
+  description: z.string().trim().min(2).max(160),
+  sourceQuote: z.string().trim().min(2).max(300),
+  minYearsExperience: z.number().int().min(0).max(30).optional(),
+  requiredDegreeLevel: DegreeLevelSchema.optional(),
+});
+export type AIExtractedRequirementItem = z.infer<typeof AIExtractedRequirementItemSchema>;
+
+export const AIExtractedUnscoredContextItemSchema = z.object({
+  kind: z.enum(['soft_signal', 'role_duty', 'routine_practice']),
+  label: z.string().trim().min(2).max(100),
+  sourceQuote: z.string().trim().min(2).max(300).optional(),
+  reason: z.string().trim().min(2).max(200),
+});
+export type AIExtractedUnscoredContextItem = z.infer<typeof AIExtractedUnscoredContextItemSchema>;
+
+export const AIRequirementExtractionResponseSchema = z.object({
+  requirements: z.array(AIExtractedRequirementItemSchema).max(40).default([]),
+  unscoredContext: z.array(AIExtractedUnscoredContextItemSchema).max(30).default([]),
+});
+export type AIRequirementExtractionResponse = z.infer<typeof AIRequirementExtractionResponseSchema>;
 
 export const AIFieldClassificationItemSchema = z.object({
   fieldId: z.string().min(1),

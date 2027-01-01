@@ -2,11 +2,13 @@ import {
   buildAnswerDraftPrompt,
   buildFieldClassificationPrompt,
   buildRequirementEvaluationPrompt,
+  buildRequirementExtractionPrompt,
 } from '../prompts/builders';
 import type {
   AIClassifyFieldsInput,
   AIDraftAnswerInput,
   AIEvaluateRequirementsInput,
+  AIExtractRequirementsInput,
   AIProvider,
   AIProviderRuntimeContext,
 } from '../provider-interface';
@@ -15,10 +17,12 @@ import {
   AIAnswerDraftResponseSchema,
   AIFieldClassificationResponseSchema,
   AIRequirementEvaluationResponseSchema,
+  AIRequirementExtractionResponseSchema,
   type AIAnswerDraftResponse,
   type AIAvailabilityResult,
   type AIFieldClassificationResponse,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../schemas';
 import { AIProviderError } from './http-utils';
 
@@ -150,6 +154,7 @@ export const chromeBuiltInProvider: AIProvider = {
   capabilities: {
     runsLocallyOnDevice: true,
     requiresCredential: false,
+    supportsRequirementExtraction: true,
     supportsRequirementEvaluation: true,
     supportsFieldClassification: true,
     supportsAnswerDrafting: true,
@@ -210,6 +215,19 @@ export const chromeBuiltInProvider: AIProvider = {
           err instanceof Error ? err.message : 'Failed to query Chrome Built-in AI availability.',
       };
     }
+  },
+
+  async extractRequirements(
+    input: AIExtractRequirementsInput,
+    ctx: AIProviderRuntimeContext,
+  ): Promise<AIRequirementExtractionResponse> {
+    const prompt = buildRequirementExtractionPrompt(input);
+    const json = await runChromeBuiltInJsonPrompt(prompt.systemInstruction, prompt.userPrompt, ctx);
+    const parsed = AIRequirementExtractionResponseSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new AIProviderError('Chrome Built-in AI returned an invalid extraction payload.');
+    }
+    return parsed.data;
   },
 
   async evaluateRequirements(

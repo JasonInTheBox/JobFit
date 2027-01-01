@@ -4,10 +4,12 @@ import {
   AIAvailabilityResultSchema,
   AIFieldClassificationResponseSchema,
   AIRequirementEvaluationResponseSchema,
+  AIRequirementExtractionResponseSchema,
   type AIAnswerDraftResponse,
   type AIAvailabilityResult,
   type AIFieldClassificationResponse,
   type AIRequirementEvaluationResponse,
+  type AIRequirementExtractionResponse,
 } from '../../ai/schemas';
 import {
   AutofillExecutionReportSchema,
@@ -325,6 +327,27 @@ export async function requestAICheckAvailability(): Promise<
       error: {
         code: 'AI_PROVIDER_ERROR',
         message: 'Invalid AI availability response.',
+        recoverable: true,
+      },
+    };
+  }
+  return { ok: true, data: parsed.data };
+}
+
+export async function requestAIExtractRequirements(
+  payload: Extract<RuntimeMessage, { type: 'AI_EXTRACT_REQUIREMENTS' }>['payload'],
+): Promise<
+  { ok: true; data: AIRequirementExtractionResponse } | { ok: false; error: ExtensionError }
+> {
+  const res = await sendRuntimeRequest(createMessage('AI_EXTRACT_REQUIREMENTS', payload));
+  if (!res.ok) return res;
+  const parsed = AIRequirementExtractionResponseSchema.safeParse(res.data);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: {
+        code: 'AI_PROVIDER_ERROR',
+        message: 'Invalid AI requirement extraction response.',
         recoverable: true,
       },
     };
