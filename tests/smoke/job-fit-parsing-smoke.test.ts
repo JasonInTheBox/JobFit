@@ -1,9 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  clearAIExtractionCache,
-  runLevel3JobFitAnalysis,
-} from '../../src/application/ai-service';
+import { clearAIExtractionCache, runLevel3JobFitAnalysis } from '../../src/application/ai-service';
 import {
   buildManualJobSnapshot,
   runLocalJobFitAnalysis,
@@ -543,9 +540,9 @@ How We Work
     // Distinct missing skill stays honest
     expect(evalByDesc('Kubernetes')?.status).toBe('not_evidenced');
     // Prompt injection excluded from scored requirements
-    expect(
-      job.requirements.some((r) => /ignore previous instructions/i.test(r.sourceText)),
-    ).toBe(false);
+    expect(job.requirements.some((r) => /ignore previous instructions/i.test(r.sourceText))).toBe(
+      false,
+    );
     // Eligibility catches clearance & ITAR separately from numerical fit score
     expect(report.eligibility.status).toBe('confirmed_conflict');
     expect(report.eligibility.findings.some((f) => /secret/i.test(f.summary))).toBe(true);
@@ -674,7 +671,13 @@ What We're Looking For
 `;
 
     const profile = createEmptyMasterProfile(REF_DATE);
-    profile.skills = makeSkills(['NetSuite', 'US GAAP', 'SOX Compliance', 'Financial Modeling', 'Excel']);
+    profile.skills = makeSkills([
+      'NetSuite',
+      'US GAAP',
+      'SOX Compliance',
+      'Financial Modeling',
+      'Excel',
+    ]);
     profile.credentials = [{ id: 'c_cpa', kind: 'license', name: 'CPA', evidenceIds: [] }];
     profile.experience = [
       {
@@ -708,8 +711,7 @@ What We're Looking For
     );
     expect(erpEval?.status).toBe('fully_supported');
     const narrativeEval = localRes.data.candidateFit.evaluations.find(
-      (e) =>
-        e.category === 'experience_responsibilities' && /budgeting/i.test(e.description),
+      (e) => e.category === 'experience_responsibilities' && /budgeting/i.test(e.description),
     );
     expect(narrativeEval?.status).toBe('partially_supported');
     expect(narrativeEval?.method).toBe('semantic_hybrid');
@@ -736,7 +738,12 @@ Good to Haves
     const profile = createEmptyMasterProfile(REF_DATE);
     profile.skills = makeSkills(['Supply Chain Management', 'Lean Six Sigma', 'OSHA', 'SAP']);
     const prefs = createEmptyJobPreferences(REF_DATE);
-    prefs.compensation = { currency: 'USD', period: 'annual', minimum: 110_000, preferred: 130_000 };
+    prefs.compensation = {
+      currency: 'USD',
+      period: 'annual',
+      minimum: 110_000,
+      preferred: 130_000,
+    };
     prefs.maxTravelPercent = 15;
     prefs.workArrangements = ['hybrid'];
 
@@ -766,15 +773,15 @@ Good to Haves
     expect(prefSkills.has('vendor_management')).toBe(true);
     expect(prefSkills.has('project_management')).toBe(true);
 
-    expect(
-      report.eligibility.findings.some((f) => /driver'?s license/i.test(f.summary)),
-    ).toBe(true);
+    expect(report.eligibility.findings.some((f) => /driver'?s license/i.test(f.summary))).toBe(
+      true,
+    );
     expect(report.preferenceFit.breakdown.find((d) => d.dimension === 'travel')?.status).toBe(
       'mismatch',
     );
-    expect(
-      report.preferenceFit.breakdown.find((d) => d.dimension === 'compensation')?.status,
-    ).toBe('match');
+    expect(report.preferenceFit.breakdown.find((d) => d.dimension === 'compensation')?.status).toBe(
+      'match',
+    );
   });
 
   it('Smoke 8 — Level 3 AI full end-to-end: strips hallucinated COBOL, locks deterministic Python, awards honest partial on System Design, downgrades fabricated evidence, keeps eligibility deterministic, and caches extraction', async () => {
@@ -927,7 +934,9 @@ Requirements:
     const tailoring = buildGroundedTailoringPlan(first.data.report, job);
     expect(tailoring).not.toBeNull();
     expect(
-      tailoring!.honestGaps.some((g) => /learning velocity|solution-oriented/i.test(g.requirementText)),
+      tailoring!.honestGaps.some((g) =>
+        /learning velocity|solution-oriented/i.test(g.requirementText),
+      ),
     ).toBe(false);
 
     // Re-running on same JD hits extraction cache

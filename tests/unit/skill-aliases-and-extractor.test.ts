@@ -655,9 +655,9 @@ Solution-oriented mindset: We're looking for people who see opportunities to cra
 
     // LLM was mentioned in Preferred -> Technical AND in Intensity prose;
     // Intensity MUST be filtered before skill extraction so LLM stays preferred (not promoted to required_skills).
-    expect(requirements.find((r) => r.constraints.requiredSkillKeys.includes('llm'))?.category).toBe(
-      'preferred_qualifications',
-    );
+    expect(
+      requirements.find((r) => r.constraints.requiredSkillKeys.includes('llm'))?.category,
+    ).toBe('preferred_qualifications');
 
     // Unverifiable soft traits, routine practices, and company-specific future duties MUST NOT be scored
     for (const forbidden of [
@@ -722,9 +722,9 @@ Requirements:
     const pool = buildEvidencePoolFromMasterProfile(profile);
     const evals = evaluateRequirementsDeterministically(reqs, pool, '2026-12-30');
 
-    expect(
-      evals.find((e) => e.description === 'Infrastructure as Code (IaC)')?.status,
-    ).toBe('fully_supported');
+    expect(evals.find((e) => e.description === 'Infrastructure as Code (IaC)')?.status).toBe(
+      'fully_supported',
+    );
     // Distinct sibling tool: AWS CDK does NOT falsely prove Terraform in strict mode
     expect(evals.find((e) => e.description === 'Terraform')?.status).toBe('not_evidenced');
   });
@@ -740,10 +740,22 @@ Nice to Haves
 - ACLS certification preferred
 `;
     const { requirements, unscoredContext } = extractJobRequirementsWithContext(nursingJd);
-    expect(requirements.some((r) => r.constraints.requiredCredentialNames.includes('Registered Nurse (RN)'))).toBe(true);
-    expect(requirements.some((r) => r.constraints.requiredSkillKeys.includes('epic_ehr'))).toBe(true);
-    expect(requirements.some((r) => r.constraints.requiredCredentialNames.includes('ACLS'))).toBe(true);
-    expect(requirements.some((r) => /growth mindset|strong communication/i.test(r.normalizedDescription))).toBe(false);
+    expect(
+      requirements.some((r) =>
+        r.constraints.requiredCredentialNames.includes('Registered Nurse (RN)'),
+      ),
+    ).toBe(true);
+    expect(requirements.some((r) => r.constraints.requiredSkillKeys.includes('epic_ehr'))).toBe(
+      true,
+    );
+    expect(requirements.some((r) => r.constraints.requiredCredentialNames.includes('ACLS'))).toBe(
+      true,
+    );
+    expect(
+      requirements.some((r) =>
+        /growth mindset|strong communication/i.test(r.normalizedDescription),
+      ),
+    ).toBe(false);
     expect(unscoredContext.some((c) => /growth mindset/i.test(c.label))).toBe(true);
     expect(unscoredContext.some((c) => /strong communication/i.test(c.label))).toBe(true);
   });

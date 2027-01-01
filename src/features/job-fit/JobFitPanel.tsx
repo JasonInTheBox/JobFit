@@ -1924,7 +1924,8 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
                           >
                             <div className="min-w-0">
                               <div className="truncate font-semibold">
-                                Unscored Context &amp; Soft Signals ({report.unscoredContext!.length})
+                                Unscored Context &amp; Soft Signals (
+                                {report.unscoredContext!.length})
                               </div>
                               <div className="jf-muted truncate text-xs">
                                 Not counted in Fit % — useful for interviews &amp; cover letters
@@ -1947,7 +1948,10 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
                                       ? 'Role duty'
                                       : 'Routine practice';
                                 return (
-                                  <div key={item.id} className="px-3.5 py-2.5 text-xs leading-relaxed">
+                                  <div
+                                    key={item.id}
+                                    className="px-3.5 py-2.5 text-xs leading-relaxed"
+                                  >
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       <span className="rounded-full bg-[var(--jf-surface-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--jf-fg-muted)]">
                                         {kindLabel}

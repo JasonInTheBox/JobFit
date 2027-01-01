@@ -354,6 +354,14 @@ export const AtomicRequirementSchema = z.object({
   sourceLocation: z.string().optional(), // e.g. "Requirements bullet #3"
 });
 
+export const UnscoredJobContextItemSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['soft_signal', 'role_duty', 'routine_practice']),
+  label: z.string().min(1),
+  sourceText: z.string().min(1),
+  reason: z.string().min(1),
+});
+
 export const JobSnapshotSchema = z.object({
   schemaVersion: z.literal(1),
   id: z.string().min(1),
@@ -387,6 +395,7 @@ export const JobSnapshotSchema = z.object({
     .optional(),
   rawDescription: z.string(),
   requirements: z.array(AtomicRequirementSchema).default([]),
+  unscoredContext: z.array(UnscoredJobContextItemSchema).optional(),
   extractionWarnings: z.array(z.string()).default([]),
   extractedAt: IsoTimestampSchema,
 });

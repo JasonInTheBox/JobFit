@@ -443,8 +443,7 @@ export function validateExtractedRequirements(
         warnings.push(`Moved non-scorable AI item "${description}" to unscored context.`);
         pushContext({
           kind: movedKind,
-          label:
-            description.length > 90 ? `${description.slice(0, 87).trimEnd()}...` : description,
+          label: description.length > 90 ? `${description.slice(0, 87).trimEnd()}...` : description,
           sourceQuote,
           reason: movedReason,
         });

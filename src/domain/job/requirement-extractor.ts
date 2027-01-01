@@ -694,7 +694,11 @@ export function extractJobRequirementsWithContext(rawDescription: string): {
       if (TECHNICAL_SUBHEADING_RE.test(headingCandidate)) {
         // Sub-heading like "Technical:" under "Preferred Qualifications" preserves
         // the enclosing section mode instead of resetting to neutral and dropping lines.
-        if (sectionMode === 'neutral' || sectionMode === 'metadata' || sectionMode === 'soft_signals') {
+        if (
+          sectionMode === 'neutral' ||
+          sectionMode === 'metadata' ||
+          sectionMode === 'soft_signals'
+        ) {
           sectionMode = 'required';
         }
         sectionLabel = headingCandidate;
