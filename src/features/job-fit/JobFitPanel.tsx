@@ -37,6 +37,7 @@ import {
 import {
   AlertTriangleIcon,
   BookmarkIcon,
+  BugIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -44,6 +45,7 @@ import {
   SearchIcon,
   SparklesIcon,
 } from '../../components/Icons';
+import { ReportProblemModal } from '../../components/ReportProblemModal';
 import type { JobSnapshot, RequirementCategory } from '../../domain/job/schemas';
 import type { RequirementEvaluation } from '../../domain/matching/deterministic-matcher';
 import type { ResumeRecord } from '../../domain/resume/schemas';
@@ -445,6 +447,7 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
   const [copiedDraft, setCopiedDraft] = useState(false);
 
   const [error, setError] = useState<ExtensionError | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [grantableOrigin, setGrantableOrigin] = useState<string | null>(null);
   const [dismissedOriginGrant, setDismissedOriginGrant] = useState<string | null>(null);
   const { tabStatus, hasSupportedBoards, hasAllHttps, refreshTabAccess } = useActiveTabAccess();
@@ -1162,6 +1165,16 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
                 className="jf-btn-secondary px-2.5 py-1.5 text-xs"
               >
                 Paste manually instead
+              </button>
+            )}
+            {error.code !== 'RESTRICTED_PAGE' && (
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="inline-flex items-center gap-1 px-1.5 py-1 text-xs font-medium underline opacity-85 hover:opacity-100"
+              >
+                <BugIcon className="h-3.5 w-3.5" />
+                <span>Report a problem</span>
               </button>
             )}
           </div>
@@ -2024,6 +2037,17 @@ export function JobFitPanel({ vaultUnlocked, onJobChanged }: JobFitPanelProps) {
             </>
           );
         })()}
+
+      <ReportProblemModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        surface="sidepanel"
+        defaultCategory="job_fit"
+        aiProviderMode={aiConfig?.providerId}
+        platform={job?.platform}
+        siteHostname={job?.sourceUrl ?? error?.originPattern ?? tabStatus?.url ?? undefined}
+        errorCode={error?.code}
+      />
     </div>
   );
 }

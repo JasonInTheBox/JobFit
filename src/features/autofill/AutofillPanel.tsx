@@ -29,11 +29,13 @@ import {
 } from '../../browser/permissions/site-permissions';
 import {
   AlertTriangleIcon,
+  BugIcon,
   CheckIcon,
   SearchIcon,
   SparklesIcon,
   UndoIcon,
 } from '../../components/Icons';
+import { ReportProblemModal } from '../../components/ReportProblemModal';
 import type { CustomAnswer } from '../../domain/autofill/schemas';
 import type {
   AutofillExecutionReport,
@@ -125,6 +127,7 @@ export function AutofillPanel({ vaultUnlocked, analyzedJob = null }: AutofillPan
   const [aiConfig, setAiConfig] = useState<AIProviderConfig | null>(null);
   const [confirmBeforeSubmit, setConfirmBeforeSubmit] = useState(true);
   const [error, setError] = useState<ExtensionError | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [showSkipped, setShowSkipped] = useState(false);
   const { tabStatus, hasSupportedBoards, hasAllHttps, refreshTabAccess } = useActiveTabAccess();
@@ -1039,6 +1042,18 @@ export function AutofillPanel({ vaultUnlocked, analyzedJob = null }: AutofillPan
               )}
             </div>
           )}
+          {error.code !== 'RESTRICTED_PAGE' && (
+            <div className="pl-6">
+              <button
+                type="button"
+                onClick={() => setReportOpen(true)}
+                className="inline-flex items-center gap-1 text-xs font-medium underline opacity-85 hover:opacity-100"
+              >
+                <BugIcon className="h-3.5 w-3.5" />
+                <span>Report a problem</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -1338,6 +1353,18 @@ export function AutofillPanel({ vaultUnlocked, analyzedJob = null }: AutofillPan
           </button>
         </div>
       )}
+
+      <ReportProblemModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        surface="sidepanel"
+        defaultCategory="autofill"
+        aiProviderMode={aiConfig?.providerId}
+        siteHostname={
+          activePlan?.frameOrigin ?? error?.originPattern ?? tabStatus?.url ?? undefined
+        }
+        errorCode={error?.code}
+      />
     </div>
   );
 }

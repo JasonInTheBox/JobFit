@@ -1,0 +1,24 @@
+name: Feature or ATS Adapter Request
+description: Suggest an improvement, new job board / ATS adapter, or workflow enhancement
+title: '[Feature]: '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      placeholder: Describe the job board, ATS widget, or workflow that could work better.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      placeholder: How should JobFit handle this while staying local-first and user-controlled?
+
+  - type: input
+    id: platform
+    attributes:
+      label: Affected Website / ATS Platform (optional)
+      placeholder: e.g. Workday, Greenhouse, Lever, Ashby, LinkedIn

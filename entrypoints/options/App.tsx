@@ -5,9 +5,15 @@ import {
   updateJobPreferences,
   updateMasterProfile,
 } from '../../src/application/profile-service';
-import { subscribeVaultDataChanges, type FontScale } from '../../src/application/settings-service';
+import {
+  settingsService,
+  subscribeExtensionSettings,
+  subscribeVaultDataChanges,
+  type FontScale,
+} from '../../src/application/settings-service';
 import {
   BriefcaseIcon,
+  BugIcon,
   CpuIcon,
   FileTextIcon,
   LinkIcon,
@@ -19,6 +25,7 @@ import {
   SlidersIcon,
   UserIcon,
 } from '../../src/components/Icons';
+import { ReportProblemModal } from '../../src/components/ReportProblemModal';
 import { ThemeToggle } from '../../src/components/ThemeToggle';
 import type { JobPreferences, MasterProfile } from '../../src/domain/profile/schemas';
 import { LearnedMappingsManager } from '../../src/features/autofill/LearnedMappingsManager';
@@ -151,6 +158,14 @@ export function App() {
     setFontScale,
   } = useTheme();
   const [activeSection, setActiveSection] = useState<SectionId>('profile');
+  const [reportOpen, setReportOpen] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('report') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [aiProviderMode, setAiProviderMode] = useState<string>('disabled');
   const [profile, setProfile] = useState<MasterProfile | null>(null);
   const [preferences, setPreferences] = useState<JobPreferences | null>(null);
   const [dataRevision, setDataRevision] = useState(0);
@@ -194,6 +209,30 @@ export function App() {
       setExternalSyncAvailable(false);
       setDataRevision((r) => r + 1);
     }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    // Strip `?report=1` after opening so reloading the Dashboard doesn't re-open the modal.
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('report')) {
+        url.searchParams.delete('report');
+        window.history.replaceState({}, '', url.toString());
+      }
+    } catch {
+      // Ignore history errors
+    }
+    void settingsService.getSettings().then((s) => {
+      if (active) setAiProviderMode(s.aiConfig.providerId);
+    });
+    const unsub = subscribeExtensionSettings((next) => {
+      if (active) setAiProviderMode(next.aiConfig.providerId);
+    });
+    return () => {
+      active = false;
+      unsub();
+    };
   }, []);
 
   useEffect(() => {
@@ -307,6 +346,17 @@ export function App() {
               </div>
             ))}
           </nav>
+
+          <div className="mt-6 border-t jf-divider pt-4">
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="jf-muted flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium transition-colors hover:bg-[var(--jf-surface-subtle)] hover:text-[var(--jf-fg)]"
+            >
+              <BugIcon className="h-3.5 w-3.5 shrink-0" />
+              <span>Report a Problem</span>
+            </button>
+          </div>
         </aside>
 
         {/* Open Page Canvas (no outer wrapper box; comfortable max-w-2xl/3xl measure) */}
@@ -537,6 +587,24 @@ export function App() {
           </div>
         </main>
       </div>
+
+      <ReportProblemModal
+        open={reportOpen}
+        onClose={() => setReportOpen(false)}
+        surface="dashboard"
+        defaultCategory={
+          activeSection === 'applications'
+            ? 'tracker'
+            : activeSection === 'resumes'
+              ? 'resume_import'
+              : activeSection === 'ai'
+                ? 'ai_providers'
+                : activeSection === 'answers' || activeSection === 'mappings'
+                  ? 'autofill'
+                  : 'ui_vault'
+        }
+        aiProviderMode={aiProviderMode}
+      />
     </div>
   );
 }

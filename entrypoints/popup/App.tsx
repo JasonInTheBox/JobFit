@@ -10,7 +10,7 @@ import {
 } from '../../src/application/settings-service';
 import { requestActiveTabStatus } from '../../src/browser/messaging/client';
 import type { ActiveTabStatus, ExtensionError } from '../../src/browser/messaging/protocol';
-import { LayoutGridIcon, LockIcon, PanelRightIcon } from '../../src/components/Icons';
+import { BugIcon, LayoutGridIcon, LockIcon, PanelRightIcon } from '../../src/components/Icons';
 import { ThemeDayDimButton } from '../../src/components/ThemeToggle';
 import type { ResumeRecord } from '../../src/domain/resume/schemas';
 import { InlineVaultUnlock } from '../../src/features/vault/InlineVaultUnlock';
@@ -125,6 +125,15 @@ export function App() {
 
   const handleOpenDashboard = (): void => {
     void chrome.runtime.openOptionsPage();
+  };
+
+  const handleReportProblem = (): void => {
+    const url = chrome.runtime.getURL('options.html?report=1');
+    if (chrome.tabs?.create) {
+      void chrome.tabs.create({ url });
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   };
 
   const vaultLabel = !vault.status
@@ -260,6 +269,17 @@ export function App() {
           <p className="mt-0.5">{error.message}</p>
         </div>
       )}
+
+      <footer className="flex items-center justify-end border-t jf-divider pt-2">
+        <button
+          type="button"
+          onClick={handleReportProblem}
+          className="jf-muted inline-flex items-center gap-1.5 text-xs hover:text-[var(--jf-fg)] hover:underline"
+        >
+          <BugIcon className="h-3.5 w-3.5" />
+          <span>Report a problem</span>
+        </button>
+      </footer>
     </main>
   );
 }
