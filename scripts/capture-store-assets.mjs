@@ -294,33 +294,35 @@ async function capturePromoTile(page, outputPath) {
           height: 280px;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
           background: #1B1D21;
-          color: #F2F4F8;
+          color: #F6F1E7;
           display: flex;
           flex-direction: column;
           justify-content: space-between;
           padding: 30px 32px;
         }
-        .top { display: flex; align-items: center; gap: 12px; }
+        .top { display: flex; align-items: center; gap: 14px; }
         .badge {
-          width: 42px;
-          height: 42px;
+          width: 46px;
+          height: 46px;
           border-radius: 12px;
-          background: #2563EB;
+          background: #123F3C;
+          border: 1px solid rgba(255, 255, 255, 0.14);
           display: flex;
           align-items: center;
           justify-content: center;
+          flex-shrink: 0;
         }
-        .name { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
-        .tag { font-size: 11px; color: #93C5FD; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 2px; }
-        .headline { font-size: 18px; font-weight: 600; line-height: 1.35; color: #E2E8F0; margin: 0; }
+        .name { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; color: #F6F1E7; }
+        .tag { font-size: 11px; color: #7DD3C7; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; margin-top: 2px; }
+        .headline { font-size: 18px; font-weight: 600; line-height: 1.35; color: #E5E7EB; margin: 0; }
         .pills { display: flex; flex-wrap: wrap; gap: 8px; }
         .pill {
           font-size: 11.5px;
           font-weight: 600;
           padding: 5px 10px;
           border-radius: 999px;
-          background: #262A31;
-          border: 1px solid #374151;
+          background: #24282E;
+          border: 1px solid #353B45;
           color: #E5E7EB;
         }
       </style>
@@ -328,9 +330,10 @@ async function capturePromoTile(page, outputPath) {
     <body>
       <div class="top">
         <div class="badge">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
-            <path d="m9 12 2 2 4-4"></path>
+          <svg width="36" height="36" viewBox="0 0 128 128" fill="none">
+            <g transform="translate(2 -3)">
+              <path d="M 55.5 28.5 L 96.5 28.5 L 94.8 35.0 C 87.2 35.3, 84.3 37.4, 82.4 45.2 L 72.1 84.6 C 67.8 100.8, 57.6 107.8, 43.4 107.8 C 33.4 107.8, 26.8 102.6, 26.8 95.3 C 26.8 89.7, 31.1 85.4, 36.6 85.4 C 41.3 85.4, 44.6 88.6, 44.6 93.1 C 44.6 95.8, 43.4 97.9, 41.6 99.1 C 42.9 99.8, 44.6 100.2, 46.6 100.2 C 53.0 100.2, 56.9 95.8, 59.5 85.5 L 69.8 45.2 C 71.7 37.4, 69.8 35.3, 62.6 35.0 L 54.0 34.7 Z" fill="#F6F1E7" />
+            </g>
           </svg>
         </div>
         <div>

@@ -1,117 +1,115 @@
+#!/usr/bin/env node
 /**
- * Generates minimalist, crisp PNG icons (16, 32, 48, 128 px) for JobFit
- * into `public/icon/` using only Node.js built-ins (`node:zlib`, `node:fs`).
+ * Generates JobFit's editorial italic serif "J" brand icon:
+ *   - Vector master: `public/icon/icon.svg`
+ *   - Crisp anti-aliased PNGs: `public/icon/{16,32,48,128}.png`
+ *
+ * Palette: Deep Forest Teal (#123F3C) rounded square with subtle flat depth +
+ * Warm Cream (#F6F1E7) hand-tuned editorial italic serif "J" (pure Bézier path,
+ * zero system-font dependency so renders are identical across OSes).
  */
+import { chromium } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { deflateSync } from 'node:zlib';
 
-function crc32(buf) {
-  let c = 0xffffffff;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) {
-      c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+export const ICON_COLORS = {
+  bg: '#123F3C',
+  bgRimLight: 'rgba(255, 255, 255, 0.12)',
+  bgRimDark: 'rgba(7, 25, 24, 0.35)',
+  glyph: '#F6F1E7',
+};
+
+/**
+ * Hand-tuned editorial italic serif "J" on a 128x128 coordinate system.
+ * Uses a ~13° italic stem, bracketed top serif, modulated curve contrast,
+ * and refined teardrop terminal for legibility from 128px down to 16px.
+ */
+export function buildJobFitIconSvg({ size = 128, fullBleed = false } = {}) {
+  const pad = fullBleed ? 0 : 4;
+  const box = 128 - pad * 2;
+  const rx = fullBleed ? 28 : 26;
+
+  // Optical centering (+2px right, -3px up) and slight 16px boost for Chrome's toolbar.
+  const glyphTransform =
+    size <= 16 ? 'translate(66 61) scale(1.07) translate(-64 -64)' : 'translate(2 -3)';
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <clipPath id="jf-squircle">
+      <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${rx}" />
+    </clipPath>
+  </defs>
+  <g clip-path="url(#jf-squircle)">
+    <!-- Solid flat Deep Forest Teal base -->
+    <rect x="${pad}" y="${pad}" width="${box}" height="${box}" rx="${rx}" fill="${ICON_COLORS.bg}" />
+    <!-- Subtle inner depth: crisp top sheen & grounded bottom lip -->
+    <rect x="${pad + 1}" y="${pad + 1}" width="${box - 2}" height="${box - 2}" rx="${rx - 1}" stroke="${ICON_COLORS.bgRimLight}" stroke-width="2" />
+    <path d="M ${pad} ${128 - pad - 18} V ${128 - pad} H ${128 - pad} V ${128 - pad - 18} C ${128 - pad} ${128 - pad - 4}, ${128 - pad - 10} ${128 - pad}, ${128 - pad - rx} ${128 - pad} H ${pad + rx} C ${pad + 10} ${128 - pad}, ${pad} ${128 - pad - 4}, ${pad} ${128 - pad - 18} Z" fill="${ICON_COLORS.bgRimDark}" />
+  </g>
+
+  <!-- Editorial Italic Serif "J" -->
+  <g transform="${glyphTransform}">
+    <path
+      d="M 55.5 28.5
+         L 96.5 28.5
+         L 94.8 35.0
+         C 87.2 35.3, 84.3 37.4, 82.4 45.2
+         L 72.1 84.6
+         C 67.8 100.8, 57.6 107.8, 43.4 107.8
+         C 33.4 107.8, 26.8 102.6, 26.8 95.3
+         C 26.8 89.7, 31.1 85.4, 36.6 85.4
+         C 41.3 85.4, 44.6 88.6, 44.6 93.1
+         C 44.6 95.8, 43.4 97.9, 41.6 99.1
+         C 42.9 99.8, 44.6 100.2, 46.6 100.2
+         C 53.0 100.2, 56.9 95.8, 59.5 85.5
+         L 69.8 45.2
+         C 71.7 37.4, 69.8 35.3, 62.6 35.0
+         L 54.0 34.7
+         Z"
+      fill="${ICON_COLORS.glyph}"
+    />
+  </g>
+</svg>`;
+}
+
+async function generateAllIcons() {
+  const outDir = resolve(process.cwd(), 'public/icon');
+  mkdirSync(outDir, { recursive: true });
+
+  // Write canonical vector master SVG
+  writeFileSync(resolve(outDir, 'icon.svg'), `${buildJobFitIconSvg({ size: 128 })}\n`, 'utf-8');
+
+  const browser = await chromium.launch({ channel: 'chromium', headless: true });
+  try {
+    const page = await browser.newPage({ deviceScaleFactor: 1 });
+    for (const size of [16, 32, 48, 128]) {
+      const fullBleed = size <= 32;
+      const svg = buildJobFitIconSvg({ size, fullBleed });
+      await page.setViewportSize({ width: size, height: size });
+      await page.setContent(
+        `<!doctype html><html><body style="margin:0;padding:0;background:transparent;width:${size}px;height:${size}px;overflow:hidden;">${svg}</body></html>`,
+      );
+      await page.screenshot({
+        path: resolve(outDir, `${size}.png`),
+        type: 'png',
+        omitBackground: true,
+      });
     }
+  } finally {
+    await browser.close();
   }
-  return (c ^ 0xffffffff) >>> 0;
+
+  console.log(
+    'Generated JobFit editorial italic J icons in public/icon/{icon.svg,16.png,32.png,48.png,128.png}',
+  );
 }
 
-function pngChunk(type, data) {
-  const typeBytes = Buffer.from(type, 'ascii');
-  const len = Buffer.alloc(4);
-  len.writeUInt32BE(data.length, 0);
-  const body = Buffer.concat([typeBytes, data]);
-  const crc = Buffer.alloc(4);
-  crc.writeUInt32BE(crc32(body), 0);
-  return Buffer.concat([len, body, crc]);
+if (
+  import.meta.url === `file://${process.argv[1]?.replace(/\\/g, '/')}` ||
+  process.argv[1]?.endsWith('generate-icons.mjs')
+) {
+  generateAllIcons().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }
-
-function encodePng(size, rgba) {
-  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(size, 0);
-  ihdr.writeUInt32BE(size, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const stride = size * 4;
-  const raw = Buffer.alloc((stride + 1) * size);
-  for (let y = 0; y < size; y++) {
-    raw[y * (stride + 1)] = 0; // filter type None
-    raw.set(rgba.subarray(y * stride, (y + 1) * stride), y * (stride + 1) + 1);
-  }
-  const compressed = deflateSync(raw, { level: 9 });
-
-  return Buffer.concat([
-    signature,
-    pngChunk('IHDR', ihdr),
-    pngChunk('IDAT', compressed),
-    pngChunk('IEND', Buffer.alloc(0)),
-  ]);
-}
-
-function distToSegment(px, py, x1, y1, x2, y2) {
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const lenSq = dx * dx + dy * dy;
-  if (lenSq === 0) return Math.hypot(px - x1, py - y1);
-  const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
-  return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
-}
-
-function renderIcon(size) {
-  const rgba = new Uint8Array(size * size * 4);
-  const r = size * 0.22;
-  const stroke = Math.max(1.2, size * 0.11);
-
-  const ax = 0.26 * size;
-  const ay = 0.52 * size;
-  const bx = 0.44 * size;
-  const by = 0.7 * size;
-  const cx = 0.75 * size;
-  const cy = 0.33 * size;
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const px = x + 0.5;
-      const py = y + 0.5;
-
-      const half = size / 2 - 0.5;
-      const qx = Math.abs(px - size / 2) - (half - r);
-      const qy = Math.abs(py - size / 2) - (half - r);
-      const sdf = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-
-      const idx = (y * size + x) * 4;
-      if (sdf > 0.75) {
-        continue;
-      }
-
-      const bgAlpha = Math.max(0, Math.min(1, 0.75 - sdf));
-      const d1 = distToSegment(px, py, ax, ay, bx, by);
-      const d2 = distToSegment(px, py, bx, by, cx, cy);
-      const dCheck = Math.min(d1, d2) - stroke / 2;
-
-      const checkAlpha = Math.max(0, Math.min(1, 0.65 - dCheck));
-      const rCol = Math.round(15 * (1 - checkAlpha) + 248 * checkAlpha);
-      const gCol = Math.round(23 * (1 - checkAlpha) + 250 * checkAlpha);
-      const bCol = Math.round(42 * (1 - checkAlpha) + 252 * checkAlpha);
-
-      rgba[idx] = rCol;
-      rgba[idx + 1] = gCol;
-      rgba[idx + 2] = bCol;
-      rgba[idx + 3] = Math.round(bgAlpha * 255);
-    }
-  }
-  return encodePng(size, rgba);
-}
-
-const outDir = resolve(process.cwd(), 'public/icon');
-mkdirSync(outDir, { recursive: true });
-for (const size of [16, 32, 48, 128]) {
-  writeFileSync(resolve(outDir, `${size}.png`), renderIcon(size));
-}
-console.log('Generated JobFit icons in public/icon/{16,32,48,128}.png');
